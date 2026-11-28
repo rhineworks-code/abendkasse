@@ -283,6 +283,49 @@ if (!db.prepare('PRAGMA table_info(days)').all().some((c) => c.name === 'kind'))
 addCol('days', 'duel', 'TEXT');                           // Duell-Frage des Tages (JSON)
 addCol('days', 'opts', 'TEXT');                           // Spieloptionen zum Zeitpunkt der Runde (JSON)
 addCol('games', 'opts', 'TEXT');                          // Spieloptionen: Joker, Einsätze, Tempo, Duell, Extrarunde (JSON)
+addCol('games', 'play_mode', "TEXT NOT NULL DEFAULT 'abend'"); // abend = Auszahlung um 20 Uhr, sofort = aufdecken, sobald alle fertig sind
+
+// Sofort-Modus: mehrere Runden pro Tag -> Spalte seq und neuer eindeutiger Schlüssel
+if (!db.prepare('PRAGMA table_info(days)').all().some((c) => c.name === 'seq')) {
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.exec(`BEGIN;
+    CREATE TABLE days_new (
+  id INTEGER PRIMARY KEY,
+  game_id INTEGER REFERENCES games(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'day', -- day = Tagesrunde, extra = Extrarunde, round = Runde im Sofort-Modus
+  seq INTEGER NOT NULL DEFAULT 0,   -- laufende Nummer (Sofort-Runden am selben Tag)
+  week_no INTEGER NOT NULL,
+  genre TEXT,
+  questions TEXT NOT NULL,
+  paid INTEGER NOT NULL DEFAULT 0,
+  due_date TEXT,
+  replay INTEGER NOT NULL DEFAULT 0,
+  voided INTEGER NOT NULL DEFAULT 0,
+  history TEXT,
+  duel TEXT,
+  opts TEXT,
+  UNIQUE (game_id, date, kind, seq)
+);
+    INSERT INTO days_new (id, game_id, date, kind, week_no, genre, questions, paid, due_date, replay, voided, history, duel, opts)
+      SELECT id, game_id, date, kind, week_no, genre, questions, paid, due_date, replay, voided, history, duel, opts FROM days;
+    DROP TABLE days;
+    ALTER TABLE days_new RENAME TO days;
+    COMMIT;`);
+  db.exec('PRAGMA foreign_keys = ON');
+  console.log('[DB] Tabelle days für den Sofort-Modus umgebaut');
+}
+
+// Abstimmungen (Spielmodus wechseln, jetzt aufdecken)
+db.exec(`CREATE TABLE IF NOT EXISTS votes (
+  game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  data TEXT,
+  by INTEGER,
+  ok TEXT NOT NULL,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (game_id, type)
+)`);
 
 function tx(fn) {
   db.exec('BEGIN');

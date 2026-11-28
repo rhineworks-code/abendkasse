@@ -431,44 +431,67 @@
     let difficulty = 'mittel';
     const lv = genres.reduce((a, g) => { [1, 2, 3].forEach((l) => (a[l] += g.levels?.[l] || 0)); return a; }, { 1: 0, 2: 0, 3: 0 });
 
+    const hasGames = me.games.length > 0;
+    let playMode = 'sofort';
     $app.innerHTML = `
       <h1>Hallo ${esc(me.name)}!</h1>
-      <a class="card traincard" href="#/training"><div class="spread"><div><b>🎓 Training</b><div class="small muted">Alleine üben – sofortige Auflösung, keine Wartezeit, keine Punkte.</div></div><span class="pill" style="white-space:nowrap;flex:none">Los ›</span></div></a>
-      <h2>Deine Spiele</h2>
-      <div class="gamelist">
-        ${me.games.length ? me.games.map((g) => `
-          <a class="card" href="#/g/${g.code}">
+      ${hasGames ? `<div class="gamelist">${me.games.map((g) => `
+          <a class="card gcard st-${g.status ? g.status.key : 'none'}" href="#/g/${g.code}">
             <div class="spread"><b>${esc(g.name)}</b><span class="pts">${g.balance} P</span></div>
-            <div class="row small muted" style="margin-top:6px"><span class="pill">${g.code}</span> <span class="pill">${DIFF[g.difficulty]?.label || 'Mittel'}</span> Woche ${g.week_no} · ${g.players} Spieler</div>
-          </a>`).join('') : '<p class="muted">Noch keine Spiele – leg eins an oder tritt mit einem Code bei.</p>'}
+            <div class="spread" style="margin-top:8px">
+              <span class="small muted">${g.play_mode === 'sofort' ? '⚡ Sofort' : '🌙 Abendkasse'} · Woche ${g.week_no}${g.players < 2 ? ' · wartet auf Mitspieler' : ''}</span>
+              ${g.status ? `<span class="stpill">${STATUS_ICON[g.status.key] || ''} ${esc(g.status.text)}</span>` : ''}
+            </div>
+          </a>`).join('')}</div>`
+        : '<div class="card center hero"><div class="big">🧠</div><h2 style="margin:6px 0">Willkommen bei Abendkasse</h2><p class="muted" style="margin:0">Leg ein Spiel an und lade jemanden ein – oder tritt mit einem Code bei.</p></div>'}
+
+      <div class="row" style="margin:14px 0 4px">
+        <button class="btn grow" id="shownew">＋ Neues Spiel</button>
+        <button class="btn ghost grow" id="showjoin">Mit Code beitreten</button>
       </div>
 
-      <h2>Mit Code beitreten</h2>
-      <form id="join" class="card row">
+      <form id="join" class="card row" hidden>
         <input class="grow code" type="text" name="code" maxlength="6" placeholder="CODE" required>
         <button class="btn">Beitreten</button>
       </form>
 
-      <h2>Neues Spiel</h2>
-      <form id="new" class="card">
-        <label class="lbl">Name</label>
+      <form id="new" class="card" hidden>
+        <h2 style="margin-top:0">Neues Spiel</h2>
+        <label class="lbl" style="margin-top:0">Name</label>
         <input type="text" name="name" maxlength="40" placeholder="z. B. Quiz-Duell mit Max">
-        <label class="lbl">Genres</label>
-        <div class="chips" id="genres">
-          ${genres.map((g) => `<span class="chip on" data-g="${esc(g.name)}">${esc(g.name)} <span class="muted small">${g.count}</span></span>`).join('')}
+        <label class="lbl">Spielmodus</label>
+        <div class="modes" id="pmode">
+          <button type="button" class="modecard on" data-pm="sofort"><b>⚡ Sofort</b><span>Runde spielen, sobald ihr beide fertig seid, wird aufgedeckt. Jederzeit neue Runde.</span></button>
+          <button type="button" class="modecard" data-pm="abend"><b>🌙 Abendkasse</b><span>Eine Runde pro Tag, aufgedeckt wird um ${me.payoutHour || 20} Uhr.</span></button>
         </div>
-        <label class="lbl">Fragen-Mix</label>
-        <div class="seg" id="mode">
-          <button type="button" data-m="mix" class="on">Bunt gemischt</button>
-          <button type="button" data-m="daily">Ein Genre pro Tag</button>
-        </div>
-        <label class="lbl">Schwierigkeit <span class="muted">(${lv[1]} leicht · ${lv[2]} mittel · ${lv[3]} schwer)</span></label>
-        ${diffSeg('diff', difficulty)}
-        <label class="lbl">Fragen pro Tag</label>
-        <select name="perDay">${[5, 10, 15, 20].map((n) => `<option ${n === 10 ? 'selected' : ''}>${n}</option>`).join('')}</select>
+        <details class="more"><summary>Weitere Einstellungen</summary>
+          <label class="lbl">Genres</label>
+          <div class="chips" id="genres">
+            ${genres.map((g) => `<span class="chip on" data-g="${esc(g.name)}">${esc(g.name)} <span class="muted small">${g.count}</span></span>`).join('')}
+          </div>
+          <label class="lbl">Fragen-Mix</label>
+          <div class="seg" id="mode">
+            <button type="button" data-m="mix" class="on">Bunt gemischt</button>
+            <button type="button" data-m="daily">Ein Genre pro Runde</button>
+          </div>
+          <label class="lbl">Schwierigkeit <span class="muted">(${lv[1]} leicht · ${lv[2]} mittel · ${lv[3]} schwer)</span></label>
+          ${diffSeg('diff', difficulty)}
+          <label class="lbl">Fragen pro Runde</label>
+          <select name="perDay">${[5, 10, 15, 20].map((n) => `<option ${n === 10 ? 'selected' : ''}>${n}</option>`).join('')}</select>
+        </details>
         <button class="btn block" style="margin-top:16px">Spiel erstellen</button>
-      </form>`;
+      </form>
 
+      <a class="card traincard" href="#/training" style="margin-top:18px"><div class="spread"><div><b>🎓 Training</b><div class="small muted">Alleine üben – keine Punkte, sofortige Auflösung.</div></div><span class="pill" style="white-space:nowrap;flex:none">Los ›</span></div></a>`;
+
+    const showForm = (id) => ['new', 'join'].forEach((x) => { const f = document.getElementById(x); f.hidden = x !== id ? true : !f.hidden; });
+    document.getElementById('shownew').onclick = () => { showForm('new'); document.getElementById('new').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    document.getElementById('showjoin').onclick = () => { showForm('join'); document.querySelector('#join input').focus(); };
+    if (!hasGames) document.getElementById('new').hidden = false;
+    document.querySelectorAll('#pmode .modecard').forEach((b) => (b.onclick = () => {
+      playMode = b.dataset.pm;
+      document.querySelectorAll('#pmode .modecard').forEach((x) => x.classList.toggle('on', x === b));
+    }));
     document.querySelectorAll('#genres .chip').forEach((c) => (c.onclick = () => {
       const g = c.dataset.g;
       if (sel.has(g)) { if (sel.size === 1) return toast('Mindestens ein Genre.'); sel.delete(g); } else sel.add(g);
@@ -487,58 +510,53 @@
     document.getElementById('new').onsubmit = async (ev) => {
       ev.preventDefault();
       try {
-        const r = await api('/games', { method: 'POST', body: { name: ev.target.name.value, genres: [...sel], mode, difficulty, perDay: +ev.target.perDay.value } });
+        const r = await api('/games', { method: 'POST', body: { name: ev.target.name.value, genres: [...sel], mode, difficulty, perDay: +ev.target.perDay.value, playMode } });
         sessionStorage.setItem('ak_new', r.code);
         location.hash = `#/g/${r.code}`;
       } catch (e) { toast(e.message, true); }
     };
   }
 
+  const STATUS_ICON = { play: '▶', wait: '⏳', start: '＋', ready: '🔒', paid: '💰', closed: '🌙', upcoming: '🌙', invite: '📨' };
+
   // ---------- Spiel ----------
   async function viewGame(code, tab, arg) {
     const g = await api(`/games/${code}`);
+    const sofort = g.playMode === 'sofort';
     const until = Date.now() + g.msUntilPayout;
     const leader = Math.max(...g.players.map((p) => p.week));
-
-    const bar = Array.from({ length: g.week.length }, (_, i) =>
-      `<span class="${i + 1 < g.week.day ? 'done' : i + 1 === g.week.day ? 'now' : ''}"></span>`).join('');
+    const alone = g.players.length < g.maxPlayers;
+    const onPlay = tab === 'heute' || tab === 'extra' || tab === 'runde' || tab === 'tag';
 
     $app.innerHTML = `
       <div class="card gamehead">
-        <div class="spread">
-          <div>
-            <h1>${esc(g.name)}</h1>
-            <div class="muted small">Woche ${g.week.no} · ${g.week.day > 0 ? `Tag ${g.week.day}/${g.week.length}` : 'startet morgen'} · ${fmtDate(g.week.start)} – ${fmtDate(g.week.end)}</div>
+        <div class="spread" style="align-items:flex-start">
+          <div style="min-width:0">
+            <h1 style="margin:0">${esc(g.name)}</h1>
+            <div class="muted small">${sofort ? '⚡ Sofort' : '🌙 Abendkasse'} · Woche ${g.week.no}${!sofort && !g.afterPayout ? ` · Auflösung in <span class="countdown sm" data-until="${until}">--:--</span>` : ''}</div>
           </div>
-          <div class="center">
-            <div class="small muted">Auszahlung in</div>
-            <div class="countdown" data-until="${until}">--:--:--</div>
+          <div class="row" style="flex:none;gap:6px">
+            <button class="iconbtn" data-invite title="Einladen">📨</button>
+            <a class="iconbtn" href="#/g/${g.code}/optionen" title="Spieloptionen">⚙️</a>
           </div>
         </div>
-        <div class="weekbar">${bar}</div>
-        <div class="row small" style="margin-top:14px">
-          <span class="codebox" title="Spiel-Code">${g.code}</span>
-          <button class="btn small" data-invite>📨 Einladung senden</button>
-          <span class="muted">${g.players.length}/${g.maxPlayers} Spieler</span>
-          <a class="btn ghost small" href="#/g/${g.code}/optionen" title="Spieloptionen" style="margin-left:auto">⚙️ Optionen</a>
+        <div class="scores">
+          ${g.players.map((p) => `
+            <div class="sc ${p.me ? 'me' : ''}">
+              ${avatar(p, 30)}
+              <div><div class="small"><b>${esc(p.name)}</b> ${p.week > 0 && p.week === leader ? '<span class="crown">♛</span>' : ''}</div>
+              <div class="pts">${p.balance} P</div><div class="small muted">diese Woche ${p.week} P</div></div>
+            </div>`).join('')}
+          ${alone ? `<button class="sc invite" data-invite>${'＋'}<div class="small"><b>Mitspieler einladen</b><div class="muted">Code ${g.code}</div></div></button>` : ''}
         </div>
       </div>
 
-      <div class="board">
-        ${g.players.map((p) => `
-          <div class="player ${p.me ? 'me' : ''}">
-            <div class="nm">${avatar(p, 28)} ${esc(p.name)} ${p.me ? '<span class="muted small">(du)</span>' : ''} ${p.week > 0 && p.week === leader ? '<span class="crown">♛</span>' : ''}</div>
-            <div class="bal pts">${p.balance} P</div>
-            <div class="small muted">diese Woche: ${p.week} P</div>
-          </div>`).join('')}
-        ${g.players.length < g.maxPlayers ? `<div class="player"><div class="nm muted">Wartet auf Mitspieler …</div><div class="small muted" style="margin:4px 0 8px">Code <b>${g.code}</b></div><button class="btn small" data-invite>Jetzt einladen</button></div>` : ''}
-      </div>
-
-      ${notices(g)}
+      ${todo(g)}
+      ${!onPlay && g.status.key === 'play' ? `<a class="notice go" href="#/g/${g.code}"><span>▶ <b>Du bist dran</b> – weiter zur Runde</span><span>›</span></a>` : ''}
 
       <nav class="tabs">
-        <a href="#/g/${code}" class="${tab === 'heute' || tab === 'extra' ? 'on' : ''}">Heute</a>
-        <a href="#/g/${code}/woche" class="${tab === 'woche' || tab === 'tag' ? 'on' : ''}">Woche</a>
+        <a href="#/g/${code}" class="${onPlay ? 'on' : ''}">${sofort ? 'Spielen' : 'Heute'}</a>
+        <a href="#/g/${code}/woche" class="${tab === 'woche' ? 'on' : ''}">Woche</a>
         <a href="#/g/${code}/statistik" class="${tab === 'statistik' ? 'on' : ''}">Statistik</a>
         <a href="#/g/${code}/konto" class="${tab === 'konto' ? 'on' : ''}">Konto</a>
       </nav>
@@ -555,6 +573,7 @@
       if (tab === 'konto') return await tabLedger($tab, g);
       if (tab === 'tag' && arg) return await tabDay($tab, g, arg);
       if (tab === 'extra' && arg) return await tabExtra($tab, g, arg);
+      if (tab === 'runde' && arg) return await tabRound($tab, g, arg);
       if (tab === 'statistik') return await tabStats($tab, g);
       if (tab === 'optionen') return await tabOptions($tab, g);
       return await tabToday($tab, g);
@@ -567,6 +586,24 @@
   // ----- Tag wiederholen / streichen -----
   const hhOf = (g) => String(g.rules.payoutHour).padStart(2, '0') + ':00';
   const dueText = (g, due) => `bis ${due === g.today ? 'heute' : fmtDate(due)} ${hhOf(g)} Uhr`;
+
+  // Alles, was eine Entscheidung braucht, gesammelt unter dem Spielkopf
+  function todo(g) {
+    const out = [];
+    for (const v of g.votes || []) {
+      if (v.needMe) {
+        out.push(`<div class="notice vote">
+          <div>🗳️ <b>${esc(v.byName)}</b> möchte ${esc(v.text)}.
+          <div class="small muted">${v.type === 'reveal' ? 'Alles, was ihr beide schon fertig gespielt habt, wird sofort ausgezahlt.' : v.data.to === 'sofort' ? 'Dann wird aufgedeckt, sobald ihr beide fertig seid – ohne auf 20 Uhr zu warten, und ihr könnt jederzeit neue Runden starten.' : `Dann gibt es wieder eine Tagesrunde mit Auszahlung um ${hhOf(g)} Uhr.`}</div></div>
+          <div class="row"><button class="btn small" data-vote="${v.type}" data-ok="1">Zustimmen</button><button class="btn ghost small" data-vote="${v.type}" data-ok="0">Ablehnen</button></div>
+        </div>`);
+      } else {
+        out.push(`<div class="notice muted-n"><div>🗳️ Du möchtest ${esc(v.text)}. <span class="small muted">Wartet auf ${v.waitingFor.map(esc).join(', ')}.</span></div>
+          <button class="btn ghost small" data-vote="${v.type}" data-ok="0">Zurückziehen</button></div>`);
+      }
+    }
+    return out.join('') + notices(g);
+  }
 
   function notices(g) {
     const out = [];
@@ -608,22 +645,18 @@
         out.push(`<div class="notice muted-n"><div class="small">Keine Extrarunde heute – ${esc(x.declinedBy)} hat abgelehnt.</div></div>`);
       }
     }
-    if (!g.push && pushSupported() && !localStorage.getItem('ak_push_later')) {
-      out.push(`<div class="notice muted-n" id="pushask">
-        <div>🔔 <b>Benachrichtigungen aktivieren?</b><div class="small muted">Dann weißt du sofort, wenn dein Partner gespielt hat oder eine Extrarunde ansteht.</div></div>
-        <div class="row"><button class="btn small" id="pushyes">Aktivieren</button><button class="btn ghost small" id="pushno">Später</button></div>
-      </div>`);
-    }
-    for (const d of g.days.filter((x) => x.replayOpen)) {
-      out.push(`<div class="notice replay">
-        <div>🔁 <b>Nachholrunde</b> für ${fmtDate(d.date)} ist offen <span class="small muted">– ${dueText(g, d.due)}</span></div>
-        <a class="btn small" href="#/g/${g.code}/tag/${d.date}">Jetzt spielen</a>
-      </div>`);
-    }
     return out.join('');
   }
 
   function bindNotices(g) {
+    document.querySelectorAll('[data-vote]').forEach((b) => (b.onclick = async () => {
+      const accept = b.dataset.ok === '1';
+      try {
+        const r = await api(`/games/${g.code}/vote/answer`, { method: 'POST', body: { type: b.dataset.vote, accept } });
+        toast(r.status === 'revealed' ? 'Aufgedeckt! 🎉' : r.status === 'applied' ? `Spielmodus: ${r.mode === 'sofort' ? 'Sofort ⚡' : 'Abendkasse 🌙'}` : r.status === 'rejected' ? (b.dataset.ok === '0' ? 'Erledigt' : 'Abgelehnt') : 'Zugestimmt');
+        route();
+      } catch (e) { toast(e.message, true); route(); }
+    }));
     document.querySelectorAll('[data-extra]').forEach((b) => (b.onclick = async () => {
       try {
         const r = await api(`/games/${g.code}/extra`, { method: 'POST', body: { accept: b.dataset.extra === '1' } });
@@ -689,7 +722,9 @@
 
   function openInvite(g) {
     const url = `${(g.publicUrl || location.origin).replace(/\/$/, '')}/#/join/${g.code}`;
-    const text = `Lust auf ein Quiz-Duell? 🧠 Jeden Tag ${g.perDay} Fragen, um ${g.rules.payoutHour} Uhr wird abgerechnet. Spiel mit mir „${g.name}“ – Code ${g.code}:`;
+    const text = g.playMode === 'sofort'
+      ? `Lust auf ein Quiz-Duell? 🧠 Runden mit ${g.perDay} Fragen, aufgedeckt wird, sobald wir beide fertig sind. Spiel mit mir „${g.name}“ – Code ${g.code}:`
+      : `Lust auf ein Quiz-Duell? 🧠 Jeden Tag ${g.perDay} Fragen, um ${g.rules.payoutHour} Uhr wird abgerechnet. Spiel mit mir „${g.name}“ – Code ${g.code}:`;
     const full = `${text} ${url}`;
     const e = encodeURIComponent;
     const canShare = !!navigator.share;
@@ -722,47 +757,108 @@
     };
   }
 
-  // ----- Tab: Heute -----
+  // ----- Tab: Heute / Spielen -----
+  // Kleine Zusatzkarten unter der Hauptaktion: Nachholrunden, Push-Hinweis
+  function extrasHtml(g) {
+    const out = [];
+    if (g.playMode !== 'sofort') for (const d of g.days.filter((x) => x.replayOpen)) {
+      out.push(`<div class="notice replay"><div>🔁 <b>Nachholrunde</b> für ${fmtDate(d.date)} <span class="small muted">– ${dueText(g, d.due)}</span></div>
+        <a class="btn small" href="#/g/${g.code}/tag/${d.date}">Spielen</a></div>`);
+    }
+    if (!g.push && pushSupported() && !localStorage.getItem('ak_push_later')) {
+      out.push(`<div class="notice muted-n" id="pushask"><div>🔔 <b>Benachrichtigungen aktivieren?</b><div class="small muted">Dann weißt du sofort, wenn du dran bist.</div></div>
+        <div class="row"><button class="btn small" id="pushyes">Aktivieren</button><button class="btn ghost small" id="pushno">Später</button></div></div>`);
+    }
+    return out.join('');
+  }
+  function bindExtras(g) {
+    const py = document.getElementById('pushyes'), pn = document.getElementById('pushno');
+    if (py) py.onclick = async () => { try { await enablePush(); toast('Benachrichtigungen aktiviert 🔔'); route(); } catch (e) { toast(e.message, true); } };
+    if (pn) pn.onclick = () => { localStorage.setItem('ak_push_later', '1'); document.getElementById('pushask')?.remove(); };
+  }
+  async function startNewRound(g, btn) {
+    if (btn) btn.disabled = true;
+    try { await api(`/games/${g.code}/rounds`, { method: 'POST', body: {} }); route(); }
+    catch (e) { toast(e.message, true); if (btn) btn.disabled = false; }
+  }
+  async function askVote(g, type, data) {
+    try {
+      const r = await api(`/games/${g.code}/vote`, { method: 'POST', body: { type, data } });
+      const other = g.players.filter((p) => !p.me).map((p) => p.name).join(', ') || 'dein Mitspieler';
+      toast(r.status === 'pending' ? `Gefragt – ${other} muss noch zustimmen` : r.status === 'revealed' ? 'Aufgedeckt! 🎉' : 'Erledigt');
+      route();
+    } catch (e) { toast(e.message, true); }
+  }
+
   async function tabToday($tab, g) {
     const d = await api(`/games/${g.code}/today`);
-    const until = Date.now() + d.msUntilPayout;
-    const hh = String(d.payoutHour).padStart(2, '0') + ':00';
+    const after = () => { $tab.insertAdjacentHTML('beforeend', extrasHtml(g)); bindExtras(g); };
+    const hh = String(g.rules.payoutHour).padStart(2, '0') + ':00';
+
+    if (g.playMode === 'sofort') {
+      if (d.idle) {
+        const alone = g.players.length < 2;
+        const startCard = `<div class="card center hero nextcard">
+          <div class="big">🎯</div>
+          <h2 style="margin:4px 0">${d.state === 'paid' ? 'Bereit für die nächste Runde?' : 'Los geht’s!'}</h2>
+          <p class="muted" style="margin:0 0 14px">${g.perDay} Fragen${g.options.duel ? ' + Duell-Frage' : ''} · aufgedeckt wird, sobald ${alone ? 'du' : 'ihr beide'} fertig ${alone ? 'bist' : 'seid'}.</p>
+          <button class="btn big-btn" id="newround">▶ Neue Runde starten</button>
+          ${d.roundsThisWeek ? `<p class="small muted" style="margin:12px 0 0">${d.roundsThisWeek} ${d.roundsThisWeek === 1 ? 'Runde' : 'Runden'} diese Woche</p>` : ''}
+        </div>`;
+        if (d.state === 'paid') {
+          renderReveal($tab, g, d, false, startCard + '<h2 class="sect">Letzte Auflösung</h2>');
+        } else $tab.innerHTML = startCard;
+        document.getElementById('newround').onclick = (ev) => startNewRound(g, ev.target);
+        return after();
+      }
+      renderRound($tab, g, d, d.date, d.kind, d.round);
+      return after();
+    }
 
     if (d.state === 'upcoming') {
-      $tab.innerHTML = `<div class="card center hero"><div class="big">🌙</div><h2>Die Woche startet morgen</h2><p class="muted">Ab Mitternacht gibt's die ersten Fragen. Auszahlung jeden Abend um ${hh} Uhr.</p></div>`;
-      return;
+      $tab.innerHTML = `<div class="card center hero"><div class="big">🌙</div><h2>Die Woche startet morgen</h2><p class="muted">Ab Mitternacht gibt's die ersten Fragen. Auflösung jeden Abend um ${hh} Uhr.</p></div>`;
+      return after();
     }
     if (d.state === 'waiting') {
       $tab.innerHTML = `<div class="card center hero"><h2>Noch etwas Geduld</h2><p class="muted">Die heutigen Fragen sind noch nicht freigeschaltet.</p></div>`;
-      return;
+      return after();
     }
     if (d.state === 'closed') {
       const last = g.days.find((x) => x.paid);
       $tab.innerHTML = `<div class="card center hero"><div class="big">🌙</div><h2>Für heute ist Kassenschluss</h2>
         <p class="muted">Heute wurde keine Runde gespielt. Morgen ab Mitternacht geht's weiter.</p>
         ${last ? `<a class="btn ghost" href="#/g/${g.code}/tag/${last.date}">Letzte Auflösung ansehen</a>` : ''}</div>`;
-      return;
+      return after();
     }
-    if (d.state === 'paid') return renderReveal($tab, g, d, true);
-    return renderRound($tab, g, d, null);
+    if (d.state === 'paid') { renderReveal($tab, g, d, true); return after(); }
+    renderRound($tab, g, d, null);
+    after();
+  }
+
+  async function tabRound($tab, g, id) {
+    const d = await api(`/games/${g.code}/rounds/${id}`);
+    if (d.state === 'open') return renderRound($tab, g, d, d.date, d.kind, d.round);
+    renderReveal($tab, g, d, false);
   }
 
   // Offene Runde spielen. date = null für heute, sonst Datum der Nachholrunde/Extrarunde.
   const TYPE_LABEL = { mc: 'Multiple Choice', tf: 'Wahr oder falsch?', order: 'Reihenfolge', image: 'Bildfrage' };
-  function renderRound($tab, g, d, date, kind = 'day') {
+  function renderRound($tab, g, d, date, kind = 'day', round = null) {
+    const sofort = g.playMode === 'sofort';
     const isExtra = kind === 'extra';
     const total = d.questions.length;
-    const reload = () => (isExtra ? tabExtra($tab, g, date) : date ? tabDay($tab, g, date) : tabToday($tab, g));
+    const reload = () => (round ? (location.hash.includes('/runde/') ? tabRound($tab, g, round) : tabToday($tab, g))
+      : isExtra ? tabExtra($tab, g, date) : date ? tabDay($tab, g, date) : tabToday($tab, g));
     const until = Date.now() + d.msUntilPayout;
     const hh = String(d.payoutHour).padStart(2, '0') + ':00';
-    const target = { date, kind };
-    const head = isExtra
+    const target = round ? { round } : { date, kind };
+    const head = sofort ? '' : isExtra
       ? `<div class="notice extra"><div>🎲 <b>Extrarunde</b> <span class="small muted">– ${total} Zusatzfragen, Auflösung um ${hh} Uhr</span></div><a class="btn ghost small" href="#/g/${g.code}">Zur Tagesrunde</a></div>`
       : date ? `<div class="notice replay"><div>🔁 <b>Nachholrunde für ${fmtDate(date)}</b> <span class="small muted">– ${dueText(g, d.due)}, danach Auflösung</span></div><a class="btn ghost small" href="#/g/${g.code}">Zur heutigen Runde</a></div>` : '';
     const next = d.questions.findIndex((q) => !q.answered);
     const dots = `<div class="dots">${d.questions.map((x, i) => `<i class="${x.answered ? 'a' : i === next ? 'c' : ''}"></i>`).join('')}${d.duel ? `<i class="duel-dot ${d.duel.mine !== null ? 'a' : next === -1 ? 'c' : ''}" title="Duell-Frage"></i>` : ''}</div>`;
     const progressHtml = `
-      <div class="card"><h2 style="margin-top:0">Fortschritt ${isExtra ? 'Extrarunde' : date ? 'Nachholrunde' : 'heute'}</h2><div class="progress">
+      <div class="card"><h2 style="margin-top:0">Fortschritt${sofort ? '' : isExtra ? ' Extrarunde' : date ? ' Nachholrunde' : ' heute'}</h2><div class="progress">
         ${d.progress.map((p) => `<div class="prog">${avatar(p, 26)}<span style="min-width:80px">${esc(p.name)}${p.me ? ' (du)' : ''}</span>
           <span class="bar"><b style="width:${(p.answered / p.total) * 100}%"></b></span><span class="small muted">${p.done ? '✅' : `${p.answered}/${p.total}`}</span></div>`).join('')}
       </div></div>`;
@@ -827,7 +923,7 @@
           <div class="qtext">${esc(q.q)}</div>
           ${answerHtml}
           <div class="spread" style="margin-top:14px">
-            <p class="small muted" style="margin:0">Jede Antwort ist endgültig. Aufgelöst wird um ${hh} Uhr.</p>
+            <p class="small muted" style="margin:0">Jede Antwort ist endgültig. ${sofort ? 'Aufgelöst wird, sobald ihr beide fertig seid.' : `Aufgelöst wird um ${hh} Uhr.`}</p>
             ${jokerHtml}
           </div>
         </div>
@@ -883,7 +979,7 @@
         ${progressHtml}`;
       document.getElementById('duelf').onsubmit = async (ev) => {
         ev.preventDefault();
-        try { await api(`/games/${g.code}/duel`, { method: 'POST', body: { value: ev.target.v.value, date } }); route(); }
+        try { await api(`/games/${g.code}/duel`, { method: 'POST', body: { value: ev.target.v.value, date, ...target } }); route(); }
         catch (e) { toast(e.message, true); }
       };
       return;
@@ -891,25 +987,45 @@
 
     // ---- 3) Alles erledigt ----
     const tip = (q) => (q.type === 'order' ? (q.mine || []).map((i) => esc(q.items[i])).join(' → ') : esc(q.options[q.mine]));
-    $tab.innerHTML = `${head}
-      <div class="card center hero">
+    const waitingFor = d.progress.filter((p) => !p.me && !p.done).map((p) => p.name);
+    const bothDone = !waitingFor.length;
+    const hero = sofort
+      ? `<div class="card center hero nextcard"><div class="big">⏳</div>
+          <h2>Du bist fertig!</h2>
+          <p class="muted">Sobald ${waitingFor.map(esc).join(', ') || 'dein Mitspieler'} gespielt hat, gibt es sofort die Auflösung.</p>
+          <button class="btn ghost" id="nudge">👋 Anstupsen</button></div>`
+      : `<div class="card center hero">
         <div class="big">🔒</div>
         <h2>Alle Antworten sind abgegeben</h2>
-        <p class="muted">Die Kasse öffnet ${!isExtra && date && d.due !== g.today ? 'am ' + fmtDate(d.due) + ' ' : ''}um ${hh} Uhr – dann siehst du, wie viele richtig waren.</p>
+        <p class="muted">${bothDone ? 'Ihr seid beide fertig. ' : `Jetzt ist ${waitingFor.map(esc).join(', ')} dran. `}Die Kasse öffnet ${!isExtra && date && d.due !== g.today ? 'am ' + fmtDate(d.due) + ' ' : ''}um ${hh} Uhr.</p>
         ${isExtra || !date || d.due === g.today ? `<div class="countdown" data-until="${until}">--:--:--</div>` : ''}
-      </div>
+        <div class="row" style="justify-content:center;margin-top:14px">
+          ${g.canReveal && !(g.votes || []).some((v) => v.type === 'reveal') ? '<button class="btn" id="revealnow">⚡ Jetzt aufdecken?</button>' : ''}
+          ${!bothDone ? '<button class="btn ghost" id="nudge">👋 Anstupsen</button>' : ''}
+        </div>
+        ${g.canReveal ? '<p class="small muted" style="margin:10px 0 0">Beide müssen zustimmen – dann wird sofort ausgezahlt.</p>' : ''}
+      </div>`;
+    $tab.innerHTML = `${head}
+      ${hero}
       ${progressHtml}
       <div class="card"><h2 style="margin-top:0">Deine Tipps</h2>
         ${d.questions.map((q, i) => `<div class="tiprow"><div class="small muted">${i + 1}. ${esc(q.genre)} ${q.stake ? `<span class="pill stake">${q.stake} P</span>` : ''} ${q.fast ? '⚡' : ''}</div><div>${esc(q.q)}</div><div class="pts">→ ${tip(q)}</div></div>`).join('')}
         ${d.duel ? `<div class="tiprow"><div class="small muted">⚔️ Duell-Frage</div><div>${esc(d.duel.q)}</div><div class="pts">→ ${fmtNum(d.duel.mine)} ${esc(d.duel.unit || '')}</div></div>` : ''}
       </div>`;
+    const nb = document.getElementById('nudge');
+    if (nb) nb.onclick = async () => { try { await api(`/games/${g.code}/nudge`, { method: 'POST', body: {} }); toast('Angestupst 👋'); nb.disabled = true; } catch (e) { toast(e.message, true); } };
+    const rv = document.getElementById('revealnow');
+    if (rv) rv.onclick = () => askVote(g, 'reveal');
     refreshTimer = setInterval(async () => {
-      try { const x = await api(isExtra ? `/games/${g.code}/extra/${date}` : date ? `/games/${g.code}/days/${date}` : `/games/${g.code}/today`); if (x.state !== 'open' || JSON.stringify(x.progress) !== JSON.stringify(d.progress)) route(); } catch (e) { /* still */ }
-    }, 30000);
+      try {
+        const x = await api(round ? `/games/${g.code}/rounds/${round}` : isExtra ? `/games/${g.code}/extra/${date}` : date ? `/games/${g.code}/days/${date}` : `/games/${g.code}/today`);
+        if (x.state !== 'open' || JSON.stringify(x.progress) !== JSON.stringify(d.progress)) route();
+      } catch (e) { /* still */ }
+    }, sofort ? 10000 : 30000);
   }
 
   // ----- Auflösung -----
-  function renderReveal($tab, g, d, isToday) {
+  function renderReveal($tab, g, d, isToday, top = '') {
     if (d.voided) {
       $tab.innerHTML = `<div class="card center hero"><div class="big">🚫</div><h2>${fmtDate(d.date)} wurde gestrichen</h2>
         <p class="muted">Ihr habt euch geeinigt, diesen Tag nicht zu werten. Die Punkte wurden zurückgebucht.</p></div>`;
@@ -943,9 +1059,9 @@
         ${d.duel.explain ? `<div class="explain">💡 ${esc(d.duel.explain)}</div>` : ''}
       </div>`;
 
-    $tab.innerHTML = `
+    $tab.innerHTML = `${top}
       <div class="card center hero">
-        <div class="small muted">${d.kind === 'extra' ? '🎲 Extrarunde vom ' + fmtDate(d.date) : isToday ? 'Heutige Auszahlung' : (d.replay ? 'Nachholrunde für ' : 'Auszahlung vom ') + fmtDate(d.date)}</div>
+        <div class="small muted">${d.kind === 'round' ? `Runde vom ${fmtDate(d.date)}` : d.kind === 'extra' ? '🎲 Extrarunde vom ' + fmtDate(d.date) : isToday ? 'Heutige Auszahlung' : (d.replay ? 'Nachholrunde für ' : 'Auszahlung vom ') + fmtDate(d.date)}</div>
         <div class="row" style="justify-content:center; gap:24px; margin-top:10px; align-items:flex-start">
           ${d.results.map((r) => `
             <div style="max-width:220px">
@@ -957,8 +1073,10 @@
             </div>`).join('')}
         </div>
         ${isToday && g.extra && g.extra.status === 'paid' ? `<div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--line)"><a class="btn ghost small" href="#/g/${g.code}/extra/${d.date}">🎲 Extrarunde ansehen</a></div>` : ''}
-        ${isToday ? '<p class="muted small" style="margin-top:12px">Morgen gibt es neue Fragen.</p>' : ''}
+        ${isToday ? `<p class="muted small" style="margin-top:12px">Morgen gibt es neue Fragen.</p>
+          ${g.playMode !== 'sofort' && g.players.length > 1 && !(g.votes || []).some((v) => v.type === 'mode') ? '<button class="btn ghost small" id="gosofort">⚡ Lust auf mehr? Im Sofort-Modus weiterspielen</button>' : ''}` : ''}
       </div>
+      ${d.questions.length ? '<h2 class="sect">Die Fragen im Detail</h2>' : ''}
       ${duelHtml}
       ${d.questions.map((q, i) => {
         const my = mine ? mine.answers[i] : undefined;
@@ -987,7 +1105,9 @@
           ${q.explain ? `<div class="explain">💡 ${esc(q.explain)}</div>` : ''}
         </div>`;
       }).join('')}`;
-    $tab.querySelectorAll('.rep').forEach((b) => (b.onclick = () => openReport(g, d.date, kind, b.dataset.idx)));
+    $tab.querySelectorAll('.rep').forEach((b) => (b.onclick = () => openReport(g, d.date, kind, b.dataset.idx, d.kind === 'round' ? d.round : null)));
+    const gs = document.getElementById('gosofort');
+    if (gs) gs.onclick = () => askVote(g, 'mode', { to: 'sofort' });
   }
 
   const ansOk = (q, a) => (q.type === 'order' ? orderOk(q, a) : a !== undefined && a !== null && a === q.answer);
@@ -1002,7 +1122,7 @@
 
   // Frage melden
   const REPORT_REASONS = { wrong: 'Antwort ist falsch', hard: 'Zu schwer', easy: 'Zu leicht', unclear: 'Unklar formuliert', other: 'Sonstiges' };
-  function openReport(g, date, kind, idx) {
+  function openReport(g, date, kind, idx, round = null) {
     let reason = null;
     const wrap = document.createElement('div');
     wrap.className = 'modal';
@@ -1026,7 +1146,7 @@
     }));
     wrap.querySelector('#rsend').onclick = async () => {
       try {
-        await api(`/games/${g.code}/report`, { method: 'POST', body: { date, kind, idx: idx === 'duel' ? 'duel' : +idx, reason, comment: wrap.querySelector('#rcomment').value } });
+        await api(`/games/${g.code}/report`, { method: 'POST', body: { date, kind, round, idx: idx === 'duel' ? 'duel' : +idx, reason, comment: wrap.querySelector('#rcomment').value } });
         close(); toast('Danke! Die Frage wurde gemeldet.');
       } catch (e) { toast(e.message, true); }
     };
@@ -1058,8 +1178,20 @@
       const date = t.toISOString().slice(0, 10);
       days.push({ date, n: i + 1, d: g.days.find((x) => x.date === date && x.kind !== 'extra'), x: g.days.find((x) => x.date === date && x.kind === 'extra') });
     }
-    $tab.innerHTML = `
+    const sofort = g.playMode === 'sofort';
+    const rounds = g.days.filter((x) => x.week === g.week.no).slice().reverse();
+    const roundList = `
       <div class="card daylist">
+        <h2 style="margin-top:0">Woche ${g.week.no} <span class="small muted">${fmtDate(g.week.start)} – ${fmtDate(g.week.end)}</span></h2>
+        ${rounds.length ? (() => { let k = 0; return rounds.map((d) => { if (d.kind === 'round') k++;
+          const res = d.voided ? '<span class="muted small">gestrichen</span>' : d.paid
+            ? d.results.map((r) => `<span class="small">${esc(byId[r.id]?.name || '?')} <b>${r.correct}/${r.total}</b></span>`).join(' · ') : '<span class="pill">läuft</span>';
+          const label = d.kind === 'round' ? `Runde ${k}` : d.kind === 'extra' ? '🎲 Extrarunde' : d.replay ? '🔁 Nachholrunde' : 'Tagesrunde';
+          return `<div class="drow"><a class="d" href="#/g/${g.code}/runde/${d.id}"><span>${label} · ${fmtDate(d.date)}${d.genre ? ` <span class="pill">${esc(d.genre)}</span>` : ''}</span><span>${res}</span></a></div>`;
+        }).join(''); })() : '<p class="muted" style="margin:0">Diese Woche noch keine Runde – leg los!</p>'}
+      </div>`;
+    $tab.innerHTML = `
+      ${sofort ? roundList : `<div class="card daylist">
         <h2 style="margin-top:0">Woche ${g.week.no}</h2>
         ${days.map(({ date, n, d, x }) => {
           const res = d && d.voided ? '<span class="muted small">gestrichen</span>' : d && d.paid ? d.results.map((r) => `<span class="small">${esc(byId[r.id]?.name || '?')} <b>${r.correct}/${r.total}</b></span>`).join(' · ') : '';
@@ -1077,7 +1209,7 @@
             ? x.results.map((r) => `${esc(byId[r.id]?.name || '?')} <b>${r.correct}/${r.total}</b>`).join(' · ') : '<span class="pill">läuft</span>'}</span></span></a>` : '';
           return `<div class="drow">${link ? `<a class="d" href="#/g/${g.code}/tag/${date}">${inner}</a>` : `<div class="d">${inner}</div>`}${act}</div>${extraRow}`;
         }).join('')}
-      </div>
+      </div>`}
 
       <div class="card">
         <div class="spread"><h2 style="margin:0">🎯 Themenwoche</h2>
@@ -1089,17 +1221,17 @@
           : g.theme.mode && !g.theme.theme && g.theme.chooser ? `<p class="small muted" style="margin:0">${esc(g.theme.chooser)} wählt das Thema.</p>` : ''}
       </div>
 
-      <a class="notice muted-n" href="#/g/${g.code}/optionen" style="color:var(--text)"><span>⚙️ <b>Spieloptionen</b> <span class="small muted">– Genres, Schwierigkeit, Fragen pro Tag, Joker, Einsätze …</span></span><span>›</span></a>
-
-      <div class="card small muted">
-        <b style="color:var(--text)">Regeln:</b> ${g.rules.perCorrect} P pro richtige Antwort · +${g.rules.perfectBonus} P für einen perfekten Tag ·
-        +${g.rules.weekBonus} P für den Wochensieg · ${g.options.jokers ? `${g.options.jokers === 1 ? 'ein' : g.options.jokers} 50:50-Joker pro Runde` : 'keine Joker'} · Auszahlung täglich ${g.rules.payoutHour}:00 Uhr.
-        Mit ↻ lässt sich ein vergangener Tag dieser Woche wiederholen oder streichen, wenn alle zustimmen.
-        ${g.options.extra ? `Seid ihr beide vor ${String(g.rules.extraBefore).padStart(2, '0')}:00 Uhr fertig, gibt es auf Wunsch eine Extrarunde mit ${g.rules.extraQuestions} Fragen.` : ''}
+      <details class="card rules"><summary><b>Regeln</b></summary><div class="small muted" style="margin-top:8px">
+        ${sofort ? `<b style="color:var(--text)">⚡ Sofort-Modus:</b> Startet eine Runde, wann ihr wollt. Sobald ihr beide fertig seid, wird aufgedeckt und ausgezahlt – kein Zeitlimit.`
+          : `<b style="color:var(--text)">🌙 Abendkasse:</b> Jeden Tag eine Runde, Auszahlung um ${g.rules.payoutHour}:00 Uhr. Seid ihr beide fertig, könnt ihr per Abstimmung schon vorher aufdecken.`}
+        ${g.rules.perCorrect} P pro richtige Antwort · +${g.rules.perfectBonus} P für eine perfekte Runde ·
+        +${g.rules.weekBonus} P für den Wochensieg · ${g.options.jokers ? `${g.options.jokers === 1 ? 'ein' : g.options.jokers} 50:50-Joker pro Runde` : 'keine Joker'}.
+        ${sofort ? '' : 'Mit ↻ lässt sich ein vergangener Tag dieser Woche wiederholen oder streichen, wenn alle zustimmen.'}
+        ${!sofort && g.options.extra ? `Seid ihr beide vor ${String(g.rules.extraBefore).padStart(2, '0')}:00 Uhr fertig, gibt es auf Wunsch eine Extrarunde mit ${g.rules.extraQuestions} Fragen.` : ''}
         ${g.options.stakes ? `Vor jeder Frage kannst du bis zu ${g.rules.maxStake} P setzen ·` : ''} ${g.options.tempo ? `richtig in unter ${g.rules.tempoSeconds} s: +${g.rules.tempoBonus} P ·` : ''}
-        ${g.options.duel ? `Duell-Frage: +${g.rules.duelPoints} P für die beste Schätzung ·` : ''} Erinnerung um ${g.rules.reminderHour} Uhr.
-        Genres: ${g.genres.map(esc).join(', ')} (${g.mode === 'daily' ? 'ein Genre pro Tag' : 'gemischt'}, ${g.perDay} Fragen/Tag).
-      </div>
+        ${g.options.duel ? `Duell-Frage: +${g.rules.duelPoints} P für die beste Schätzung ·` : ''} ${sofort ? '' : `Erinnerung um ${g.rules.reminderHour} Uhr.`}
+        Genres: ${g.genres.map(esc).join(', ')} (${g.mode === 'daily' ? 'ein Genre pro Runde' : 'gemischt'}, ${g.perDay} Fragen pro Runde).
+      </div></details>
 
       <h2>Vergangene Wochen</h2>
       ${g.weeks.length ? `<div class="card daylist">${g.weeks.map((w) => `
@@ -1131,6 +1263,15 @@
     const seg = (id, list, cur, fmt = (v) => v) => `<div class="seg" id="${id}">${list.map((v) => `<button type="button" data-v="${v}" class="${String(v) === String(cur) ? 'on' : ''}">${fmt(v)}</button>`).join('')}</div>`;
     $tab.innerHTML = `
       <div class="notice muted-n"><div>⚙️ <b>Spieloptionen</b><div class="small muted">Änderungen gelten ab der nächsten neuen Runde – eine laufende Runde bleibt, wie sie ist. ${g.players.length > 1 ? 'Dein Mitspieler bekommt eine Nachricht.' : ''}</div></div></div>
+      <div class="card">
+        <h2 style="margin-top:0">Spielmodus</h2>
+        <div class="modes">
+          <button type="button" class="modecard ${g.playMode === 'sofort' ? 'on' : ''}" data-pm="sofort"><b>⚡ Sofort</b><span>Runden jederzeit starten, aufgedeckt wird, sobald ihr beide fertig seid. Kein Zeitlimit.</span></button>
+          <button type="button" class="modecard ${g.playMode === 'abend' ? 'on' : ''}" data-pm="abend"><b>🌙 Abendkasse</b><span>Eine Runde pro Tag, Auflösung um ${g.rules.payoutHour} Uhr – oder früher per Abstimmung.</span></button>
+        </div>
+        ${(g.votes || []).some((v) => v.type === 'mode') ? '<p class="small muted" style="margin:10px 0 0">🗳️ Ein Wechsel ist angefragt – siehe oben.</p>'
+          : `<p class="small muted" style="margin:10px 0 0">${g.players.length > 1 ? 'Zum Wechseln müssen alle zustimmen.' : 'Wechsel gilt sofort.'}</p>`}
+      </div>
       <form id="optf">
         <div class="card">
           <h2 style="margin-top:0">Allgemein</h2>
@@ -1139,10 +1280,10 @@
           <label class="lbl">Genres</label>
           <div class="chips" id="ogenres">${genres.map((x) => `<span class="chip ${st.genres.has(x.name) ? 'on' : ''}" data-g="${esc(x.name)}">${esc(x.name)} <span class="muted small">${x.count}</span></span>`).join('')}</div>
           <label class="lbl">Fragen-Mix</label>
-          ${seg('omode', ['mix', 'daily'], st.mode, (v) => (v === 'mix' ? 'Bunt gemischt' : 'Ein Genre pro Tag'))}
+          ${seg('omode', ['mix', 'daily'], st.mode, (v) => (v === 'mix' ? 'Bunt gemischt' : 'Ein Genre pro Runde'))}
           <label class="lbl">Schwierigkeit</label>
           ${diffSeg('odiff', st.difficulty)}
-          <label class="lbl">Fragen pro Tag</label>
+          <label class="lbl">Fragen pro Runde</label>
           ${seg('operday', [5, 10, 15, 20], st.perDay)}
         </div>
         <div class="card">
@@ -1151,12 +1292,18 @@
             ${seg('ojokers', [0, 1, 2], st.options.jokers, (v) => (v ? v + '×' : 'Aus'))}</div>
           ${sw('stakes', 'Einsätze', `Vor jeder Frage bis zu ${g.rules.maxStake} P setzen – richtig gewinnt, falsch verliert.`)}
           ${sw('tempo', 'Tempo-Bonus', `Richtig in unter ${g.rules.tempoSeconds} Sekunden: +${g.rules.tempoBonus} P.`)}
-          ${sw('duel', 'Duell-Frage', `Eine Schätzfrage pro Tag, die bessere Schätzung bekommt +${g.rules.duelPoints} P.`)}
-          ${sw('extra', 'Extrarunde', `Beide vor ${String(g.rules.extraBefore).padStart(2, '0')}:00 Uhr fertig? Dann gibt's auf Wunsch ${g.rules.extraQuestions} Zusatzfragen.`)}
+          ${sw('duel', 'Duell-Frage', `Eine Schätzfrage pro Runde, die bessere Schätzung bekommt +${g.rules.duelPoints} P.`)}
+          ${g.playMode === 'sofort' ? '' : sw('extra', 'Extrarunde', `Beide vor ${String(g.rules.extraBefore).padStart(2, '0')}:00 Uhr fertig? Dann gibt's auf Wunsch ${g.rules.extraQuestions} Zusatzfragen.`)}
           <p class="small muted" style="margin:12px 0 0">Die Themenwoche schaltest du im Tab <a href="#/g/${g.code}/woche">Woche</a> ein.</p>
         </div>
         <div class="row"><button class="btn grow">Speichern</button><a class="btn ghost" href="#/g/${g.code}">Abbrechen</a></div>
       </form>`;
+    $tab.querySelectorAll('.modecard').forEach((b) => (b.onclick = () => {
+      const to = b.dataset.pm;
+      if (to === g.playMode) return;
+      if (!confirm(to === 'sofort' ? 'In den Sofort-Modus wechseln? Fertig gespielte Runden werden dann sofort aufgedeckt.' : 'Zurück zur Abendkasse mit Auflösung um ' + g.rules.payoutHour + ' Uhr?')) return;
+      askVote(g, 'mode', { to });
+    }));
     $tab.querySelectorAll('#ogenres .chip').forEach((c) => (c.onclick = () => {
       const x = c.dataset.g;
       if (st.genres.has(x)) { if (st.genres.size === 1) return toast('Mindestens ein Genre.'); st.genres.delete(x); } else st.genres.add(x);

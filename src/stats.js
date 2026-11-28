@@ -35,7 +35,7 @@ function compute(gameId) {
       const jokers = db.prepare('SELECT COUNT(*) AS c FROM jokers WHERE day_id = ? AND player_id = ?').get(d.id, p.id).c;
       s.jokers += jokers;
       if (Object.keys(rows).length) {
-        if (d.kind === 'day') s.playedDates.add(d.date);
+        if (d.kind === 'day' || d.kind === 'round') s.playedDates.add(d.date);
         if (d.kind === 'extra') s.extras++;
       }
       d.questions.forEach((q, i) => {
@@ -65,7 +65,7 @@ function compute(gameId) {
     }
     // Tagessieg im direkten Vergleich (nur Tagesrunden mit mindestens zwei Ergebnissen)
     const ids = Object.keys(res).map(Number).filter((id) => S[id]);
-    if (d.kind === 'day' && ids.length >= 2) {
+    if ((d.kind === 'day' || d.kind === 'round') && ids.length >= 2) {
       const best = Math.max(...ids.map((id) => res[id].points));
       const top = ids.filter((id) => res[id].points === best);
       if (top.length === 1) S[top[0]].dayWins++; else top.forEach((id) => S[id].draws++);

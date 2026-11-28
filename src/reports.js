@@ -8,9 +8,9 @@ const G = () => require('./game');
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 
 // Frage aus einer Runde melden. idx = Fragenindex oder "duel"
-function report(game, player, { date, kind, idx, reason, comment }) {
+function report(game, player, { date, kind, idx, reason, comment, round }) {
   if (!REASONS[reason]) throw httpError(400, 'Bitte einen Grund wählen.');
-  const day = G().getDay(game.id, String(date || ''), kind === 'extra' ? 'extra' : 'day');
+  const day = round ? G().dayById(game.id, round) : G().getDay(game.id, String(date || ''), kind === 'extra' ? 'extra' : 'day');
   if (!day) throw httpError(404, 'Runde nicht gefunden.');
   let q;
   if (idx === 'duel') q = day.duel ? { ...day.duel, type: 'estimate' } : null;

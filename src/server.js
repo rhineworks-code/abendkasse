@@ -102,7 +102,7 @@ app.post('/api/push/test', auth, limit(10, 600_000), async (req, res) => {
 });
 
 app.get('/api/me', auth, wrap((req) => ({
-  id: req.player.id, name: req.player.name, avatar: req.player.avatar, games: G.gamesOfPlayer(req.player.id),
+  id: req.player.id, name: req.player.name, avatar: req.player.avatar, games: G.gamesOfPlayer(req.player.id), payoutHour: cfg.PAYOUT_HOUR,
 })));
 
 app.put('/api/me', auth, wrap((req) => {
@@ -117,7 +117,7 @@ app.delete('/api/me/avatar', auth, wrap((req) => { G.clearAvatar(req.player); re
 
 app.post('/api/games', auth, wrap((req) => {
   const name = cleanName(req.body.name, 40) || `${req.player.name}s Quiz`;
-  const g = G.createGame(req.player, { name, genres: req.body.genres, mode: req.body.mode, perDay: req.body.perDay, difficulty: req.body.difficulty, options: req.body.options });
+  const g = G.createGame(req.player, { name, genres: req.body.genres, mode: req.body.mode, perDay: req.body.perDay, difficulty: req.body.difficulty, options: req.body.options, playMode: req.body.playMode });
   return { code: g.code };
 }));
 
@@ -129,16 +129,26 @@ app.post('/api/games/join', auth, limit(20, 600_000), wrap((req) => {
 app.get('/api/games/:code', auth, member, wrap((req) => G.overview(req.game, req.player)));
 
 app.get('/api/games/:code/today', auth, member, wrap((req) => {
+  if (G.isSofort(req.game)) return G.playView(req.game, req.player);
   const st = G.todayState(req.game);
   return G.dayView(req.game, req.player, st.date, st);
 }));
 
+// Sofort-Modus: neue Runde, Runde ansehen; Abstimmungen; anstupsen
+const roundOf = (req) => (req.body.round ? Number(req.body.round) : null);
+app.post('/api/games/:code/rounds', auth, member, limit(60, 3600_000), wrap((req) => G.startRound(req.game, req.player)));
+app.get('/api/games/:code/rounds/:id', auth, member, wrap((req) => G.roundView(req.game, req.player, req.params.id)));
+app.post('/api/games/:code/vote', auth, member, limit(30, 600_000), wrap((req) =>
+  G.requestVote(req.game, req.player, String(req.body.type || ''), req.body.data && typeof req.body.data === 'object' ? { to: String(req.body.data.to || '') } : {})));
+app.post('/api/games/:code/vote/answer', auth, member, wrap((req) => G.answerVote(req.game, req.player, String(req.body.type || ''), !!req.body.accept)));
+app.post('/api/games/:code/nudge', auth, member, wrap((req) => G.nudge(req.game, req.player)));
+
 app.post('/api/games/:code/answer', auth, member, wrap((req) => {
   return G.answer(req.game, req.player, Number(req.body.idx), Number(req.body.choice), req.body.date,
-    req.body.kind === 'extra' ? 'extra' : 'day', req.body.order);
+    req.body.kind === 'extra' ? 'extra' : 'day', req.body.order, roundOf(req));
 }));
 
-app.post('/api/games/:code/joker', auth, member, wrap((req) => G.useJoker(req.game, req.player, Number(req.body.idx), req.body.date, req.body.kind === 'extra' ? 'extra' : 'day')));
+app.post('/api/games/:code/joker', auth, member, wrap((req) => G.useJoker(req.game, req.player, Number(req.body.idx), req.body.date, req.body.kind === 'extra' ? 'extra' : 'day', roundOf(req))));
 
 // Extrarunde: zustimmen / ablehnen, ansehen
 app.post('/api/games/:code/extra', auth, member, wrap((req) => G.answerExtra(req.game, req.player, !!req.body.accept)));
@@ -171,8 +181,8 @@ app.put('/api/games/:code/settings', auth, member, wrap((req) => G.updateSetting
 
 // Frage aufdecken (mit Einsatz) und Duell-Frage
 app.post('/api/games/:code/open', auth, member, wrap((req) => G.openQuestion(req.game, req.player, Number(req.body.idx),
-  Number(req.body.stake) || 0, req.body.date, req.body.kind === 'extra' ? 'extra' : 'day')));
-app.post('/api/games/:code/duel', auth, member, wrap((req) => G.answerDuel(req.game, req.player, req.body.value, req.body.date)));
+  Number(req.body.stake) || 0, req.body.date, req.body.kind === 'extra' ? 'extra' : 'day', roundOf(req))));
+app.post('/api/games/:code/duel', auth, member, wrap((req) => G.answerDuel(req.game, req.player, req.body.value, req.body.date, roundOf(req))));
 
 // Statistik & Abzeichen
 app.get('/api/games/:code/stats', auth, member, wrap((req) => Stats.view(req.game.id, req.player)));

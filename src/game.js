@@ -60,6 +60,9 @@ function weightedOrder(list, weightOf) {
 }
 
 const isAfterPayout = (n) => n.hour >= cfg.PAYOUT_HOUR;
+// Spielmodus: abend = Auszahlung um 20 Uhr, sofort = aufdecken, sobald alle fertig sind
+const isSofort = (g) => g && g.play_mode === 'sofort';
+const MODES = { sofort: 'Sofort', abend: 'Abendkasse' };
 // Erster Spieltag: heute, oder morgen wenn die Auszahlung für heute schon durch ist
 const freshStart = (n) => (isAfterPayout(n) ? T.addDays(n.date, 1) : n.date);
 
@@ -109,7 +112,8 @@ function removeAvatarFile(file) {
 
 // ---------- Spiele ----------
 
-function createGame(owner, { name, genres, mode, perDay, difficulty, options }) {
+function createGame(owner, { name, genres, mode, perDay, difficulty, options, playMode }) {
+  playMode = playMode === 'abend' ? 'abend' : 'sofort';
   const known = new Set(Q.genres().map((g) => g.name));
   genres = (genres || []).filter((g) => known.has(g));
   if (!genres.length) genres = [...known];
@@ -121,8 +125,9 @@ function createGame(owner, { name, genres, mode, perDay, difficulty, options }) 
   do code = randomCode(); while (db.prepare('SELECT 1 FROM games WHERE code = ?').get(code));
 
   return tx(() => {
-    const r = db.prepare(`INSERT INTO games (code, name, owner_id, genres, mode, per_day, week_start, difficulty, opts)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(code, name, owner.id, JSON.stringify(genres), mode, perDay, freshStart(T.now()), difficulty, JSON.stringify(normOpts(options)));
+    const r = db.prepare(`INSERT INTO games (code, name, owner_id, genres, mode, per_day, week_start, difficulty, opts, play_mode)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(code, name, owner.id, JSON.stringify(genres), mode, perDay,
+      playMode === 'sofort' ? T.now().date : freshStart(T.now()), difficulty, JSON.stringify(normOpts(options)), playMode);
     db.prepare('INSERT INTO game_players (game_id, player_id) VALUES (?, ?)').run(r.lastInsertRowid, owner.id);
     P.once(Number(r.lastInsertRowid), `morning:${T.now().date}`); // wer gerade erstellt, braucht keinen Morgen-Push
     if (T.now().hour >= cfg.REMINDER_HOUR) P.once(Number(r.lastInsertRowid), `reminder:${T.now().date}`);
@@ -251,16 +256,26 @@ function themeView(game, me, players) {
 }
 
 const gamesOfPlayer = (playerId) => db.prepare(`
-  SELECT g.code, g.name, g.week_no, g.week_start, g.difficulty,
+  SELECT g.code, g.name, g.week_no, g.week_start, g.difficulty, g.play_mode,
     (SELECT COUNT(*) FROM game_players x WHERE x.game_id = g.id) AS players,
     COALESCE((SELECT SUM(amount) FROM ledger l WHERE l.game_id = g.id AND l.player_id = ?), 0) AS balance
   FROM games g JOIN game_players gp ON gp.game_id = g.id
-  WHERE gp.player_id = ? ORDER BY g.created_at DESC`).all(playerId, playerId);
+  WHERE gp.player_id = ? ORDER BY g.created_at DESC`).all(playerId, playerId)
+  .map((g) => {
+    let status = null;
+    try { status = statusOf(getGame(g.code), { id: playerId }); } catch (e) { console.error('[Status]', e.message); }
+    return { ...g, status };
+  });
 
 // ---------- Tagesrunde ----------
 
 function dayGenre(game, date) {
   if (game.mode !== 'daily') return null;
+  if (isSofort(game)) {
+    // Ein Genre pro Runde: reihum
+    const n = db.prepare("SELECT COUNT(*) AS c FROM days WHERE game_id = ?").get(game.id).c;
+    return game.genres[n % game.genres.length];
+  }
   const idx = ((T.diffDays(game.created_at.slice(0, 10), date) % game.genres.length) + game.genres.length) % game.genres.length;
   return game.genres[idx];
 }
@@ -385,6 +400,196 @@ function parseDay(d) {
 const getDay = (gameId, date, kind = 'day') =>
   parseDay(db.prepare('SELECT * FROM days WHERE game_id = ? AND date = ? AND kind = ?').get(gameId, date, kind));
 const dueOf = (d) => d.due_date || d.date;
+const dayById = (gameId, id) => parseDay(db.prepare('SELECT * FROM days WHERE game_id = ? AND id = ?').get(gameId, Number(id)));
+// Noch nicht aufgelöste Runden (älteste zuerst)
+const openRounds = (game) => db.prepare('SELECT * FROM days WHERE game_id = ? AND paid = 0 AND voided = 0 ORDER BY id').all(game.id).map(parseDay);
+
+// ---------- Sofort-Modus ----------
+
+// Neue Runde starten – nur wenn keine Runde mehr offen ist
+function startRound(game, player) {
+  if (!isSofort(game)) throw httpError(409, 'Neue Runden gibt es nur im Sofort-Modus.');
+  if (openRounds(game).length) throw httpError(409, 'Es läuft schon eine Runde – erst fertig spielen.');
+  closeWeekIfDue(game);
+  game = getGame(game.code);
+  ensureTheme(game);
+  game = getGame(game.code);
+  const n = T.now();
+  const day = tx(() => {
+    const opts = gameOpts(game);
+    const seq = db.prepare("SELECT COALESCE(MAX(seq), 0) + 1 AS s FROM days WHERE game_id = ? AND date = ? AND kind = 'round'").get(game.id, n.date).s;
+    const { genre, questions } = newQuestions(game, n.date);
+    const duel = opts.duel ? newDuel(game) : null;
+    const r = db.prepare(`INSERT INTO days (game_id, date, kind, seq, week_no, genre, questions, duel, opts) VALUES (?, ?, 'round', ?, ?, ?, ?, ?, ?)`)
+      .run(game.id, n.date, seq, game.week_no, genre, JSON.stringify(questions), duel ? JSON.stringify(duel) : null, JSON.stringify(opts));
+    return dayById(game.id, r.lastInsertRowid);
+  });
+  P.send(gamePlayers(game.id).filter((p) => p.id !== player.id).map((p) => p.id), {
+    title: 'Neue Runde 🎯', body: `${player.name} hat in „${game.name}“ eine neue Runde gestartet – ${day.questions.length} Fragen warten.`,
+    url: gameUrl(game), tag: `round-${game.code}`,
+  });
+  return { ok: true, round: day.id };
+}
+
+// Alle Runden auflösen, die alle Spieler fertig gespielt haben (Sofort-Modus automatisch, Abendkasse per Abstimmung)
+function revealFinished(game, filter = () => true) {
+  const players = gamePlayers(game.id);
+  const paid = [];
+  for (const d of openRounds(game).filter(filter)) {
+    if (players.length && players.every((p) => roundComplete(d, p.id))) paid.push(payoutDay(d));
+  }
+  if (paid.length) {
+    try { pushPayouts(paid); } catch (e) { console.error('[Push]', e); }
+    try { require('./stats').awardAll([game.id]); } catch (e) { console.error('[Abzeichen]', e); }
+  }
+  return paid;
+}
+
+// Im Abendkasse-Modus: Runden, die jetzt schon aufgedeckt werden dürften (alle fertig)
+function revealable(game) {
+  const players = gamePlayers(game.id);
+  const n = T.now();
+  return openRounds(game).filter((d) => (d.kind !== 'day' || d.replay || d.date === n.date)
+    && players.length > 1 && players.every((p) => roundComplete(d, p.id)));
+}
+
+// ---------- Abstimmungen ----------
+
+const VOTE_TEXT = {
+  mode: (v) => `in den Modus „${MODES[v.data.to]}“ wechseln`,
+  reveal: () => 'die fertigen Runden jetzt aufdecken',
+};
+const getVote = (game, type) => {
+  const r = db.prepare('SELECT * FROM votes WHERE game_id = ? AND type = ?').get(game.id, type);
+  return r ? { type, by: r.by, data: r.data ? JSON.parse(r.data) : {}, ok: JSON.parse(r.ok) } : null;
+};
+const dropVote = (game, type) => db.prepare('DELETE FROM votes WHERE game_id = ? AND type = ?').run(game.id, type);
+
+function checkVote(game, type, data) {
+  if (type === 'mode') {
+    if (!MODES[data.to]) throw httpError(400, 'Unbekannter Spielmodus.');
+    if ((game.play_mode || 'abend') === data.to) throw httpError(409, `Ihr spielt schon im Modus „${MODES[data.to]}“.`);
+    if (data.to === 'abend') {
+      const players = gamePlayers(game.id);
+      if (openRounds(game).some((d) => d.kind === 'round' && !players.every((p) => roundComplete(d, p.id)))) {
+        throw httpError(409, 'Erst die laufende Runde fertig spielen, dann wechseln.');
+      }
+    }
+  } else if (type === 'reveal') {
+    if (isSofort(game)) throw httpError(409, 'Im Sofort-Modus wird automatisch aufgedeckt.');
+    if (!revealable(game).length) throw httpError(409, 'Es gibt gerade keine Runde, die alle fertig gespielt haben.');
+  } else throw httpError(400, 'Unbekannte Abstimmung.');
+}
+
+function requestVote(game, player, type, data = {}) {
+  checkVote(game, type, data);
+  const players = gamePlayers(game.id);
+  const v = { by: player.id, data, ok: [player.id] };
+  db.prepare('INSERT OR REPLACE INTO votes (game_id, type, data, by, ok) VALUES (?, ?, ?, ?, ?)').run(game.id, type, JSON.stringify(data), player.id, JSON.stringify(v.ok));
+  if (players.every((p) => v.ok.includes(p.id))) return applyVote(game, type, v);
+  P.send(players.filter((p) => p.id !== player.id).map((p) => p.id), {
+    title: 'Abstimmung 🗳️', body: `${player.name} möchte ${VOTE_TEXT[type]({ data })}. Stimmst du zu?`, url: gameUrl(game), tag: `vote-${game.code}-${type}`,
+  });
+  return { status: 'pending' };
+}
+
+function answerVote(game, player, type, accept) {
+  const v = getVote(game, type);
+  if (!v) throw httpError(404, 'Diese Abstimmung gibt es nicht mehr.');
+  if (!accept) {
+    dropVote(game, type);
+    if (v.by !== player.id) P.send([v.by], { title: 'Abgelehnt', body: `${player.name} möchte nicht ${VOTE_TEXT[type](v)}.`, url: gameUrl(game), tag: `vote-${game.code}-${type}` });
+    return { status: 'rejected' };
+  }
+  if (!v.ok.includes(player.id)) v.ok.push(player.id);
+  db.prepare('UPDATE votes SET ok = ? WHERE game_id = ? AND type = ?').run(JSON.stringify(v.ok), game.id, type);
+  if (gamePlayers(game.id).every((p) => v.ok.includes(p.id))) return applyVote(game, type, v);
+  return { status: 'pending' };
+}
+
+function applyVote(game, type, v) {
+  try { checkVote(game, type, v.data); } catch (e) { dropVote(game, type); throw e; }
+  dropVote(game, type);
+  const players = gamePlayers(game.id);
+  if (type === 'reveal') {
+    const paid = revealFinished(game, (d) => revealable(game).some((x) => x.id === d.id));
+    return { status: 'revealed', count: paid.length };
+  }
+  // Spielmodus wechseln
+  const to = v.data.to;
+  const n = T.now();
+  db.prepare('UPDATE games SET play_mode = ? WHERE id = ?').run(to, game.id);
+  game = getGame(game.code);
+  if (to === 'sofort') {
+    db.prepare('DELETE FROM extra_offers WHERE game_id = ?').run(game.id);
+    if (game.week_start > n.date) db.prepare('UPDATE games SET week_start = ? WHERE id = ?').run(n.date, game.id);
+    revealFinished(game); // was fertig ist, gleich auflösen – der Rest bleibt ohne Zeitlimit offen
+  }
+  P.send(players.map((p) => p.id), {
+    title: `Spielmodus: ${MODES[to]} ${to === 'sofort' ? '⚡' : '🌙'}`,
+    body: to === 'sofort' ? 'Ab jetzt wird aufgedeckt, sobald ihr beide fertig seid – und ihr könnt jederzeit neue Runden starten.'
+      : `Ab jetzt gibt es wieder eine Tagesrunde mit Auszahlung um ${hh(cfg.PAYOUT_HOUR)} Uhr.`,
+    url: gameUrl(game), tag: `mode-${game.code}`,
+  });
+  console.log(`[Modus] ${game.code} -> ${to}`);
+  return { status: 'applied', mode: to };
+}
+
+function votesView(game, me) {
+  const players = gamePlayers(game.id);
+  const names = Object.fromEntries(players.map((p) => [p.id, p.name]));
+  const out = [];
+  for (const type of Object.keys(VOTE_TEXT)) {
+    const v = getVote(game, type);
+    if (!v) continue;
+    try { checkVote(game, type, v.data); } catch (e) { dropVote(game, type); continue; } // überholt
+    out.push({ type, data: v.data, text: VOTE_TEXT[type](v), by: v.by, byName: names[v.by] || '?', mine: v.by === me.id,
+      needMe: !v.ok.includes(me.id), waitingFor: players.filter((p) => !v.ok.includes(p.id)).map((p) => p.name) });
+  }
+  return out;
+}
+
+// Partner anstupsen (höchstens alle 30 Minuten)
+const nudges = new Map();
+function nudge(game, player) {
+  const key = `${game.id}:${player.id}`;
+  if (Date.now() - (nudges.get(key) || 0) < 30 * 60_000) throw httpError(429, 'Du hast gerade erst angestupst – gib ihm etwas Zeit 😉');
+  nudges.set(key, Date.now());
+  const ids = gamePlayers(game.id).filter((p) => p.id !== player.id).map((p) => p.id);
+  P.send(ids, { title: `👋 ${player.name} wartet auf dich`, body: `In „${game.name}“ bist du dran.`, url: gameUrl(game), tag: `nudge-${game.code}` });
+  return { ok: true };
+}
+
+// Was steht als Nächstes an? (für Spieleliste und Spielansicht)
+function statusOf(game, me) {
+  const players = gamePlayers(game.id);
+  const n = T.now();
+  const others = (d) => players.filter((p) => p.id !== me.id && !roundComplete(d, p.id)).map((p) => p.name);
+  if (players.length < 2) {
+    const solo = openRounds(game).find((d) => !roundComplete(d, me.id));
+    if (solo) return { key: 'play', text: 'Du bist dran', round: solo.id, kind: solo.kind, date: solo.date };
+    return { key: 'invite', text: 'Mitspieler einladen' };
+  }
+  if (isSofort(game)) {
+    const cur = openRounds(game)[0];
+    if (!cur) return { key: 'start', text: 'Neue Runde starten' };
+    if (!roundComplete(cur, me.id)) return { key: 'play', text: 'Du bist dran', round: cur.id, kind: cur.kind, date: cur.date };
+    return { key: 'wait', text: `Warte auf ${others(cur).join(', ')}`, round: cur.id };
+  }
+  // Abendkasse: offene Runden, die ich noch spielen kann
+  const playable = openRounds(game).filter((d) => (d.kind === 'day' && !d.replay && d.date === n.date && !isAfterPayout(n))
+    || replayOpen(d, n) || extraOpen(d, n));
+  const todo = playable.find((d) => !roundComplete(d, me.id));
+  if (n.date < game.week_start) return { key: 'upcoming', text: 'Startet morgen' };
+  const today = getDay(game.id, n.date, 'day');
+  if (todo) return { key: 'play', text: todo.kind === 'extra' ? 'Extrarunde wartet' : todo.replay ? 'Nachholrunde wartet' : 'Du bist dran', kind: todo.kind, date: todo.date, replay: todo.replay };
+  if (!today && !isAfterPayout(n) && n.hour >= cfg.OPEN_HOUR) return { key: 'play', text: 'Du bist dran', kind: 'day', date: n.date };
+  const waiting = playable.find((d) => others(d).length);
+  if (waiting) return { key: 'wait', text: `Warte auf ${others(waiting).join(', ')}` };
+  if (revealable(game).length) return { key: 'ready', text: `Auflösung um ${hh(cfg.PAYOUT_HOUR)} Uhr` };
+  if (today && today.paid) return { key: 'paid', text: 'Auflösung ist da' };
+  return { key: 'closed', text: 'Morgen geht’s weiter' };
+}
 
 // Ist eine Nachholrunde (Tag in der Vergangenheit) gerade spielbar?
 function replayOpen(d, n = T.now()) {
@@ -399,8 +604,16 @@ function extraOpen(d, n = T.now()) {
 }
 
 // Runde, auf die geantwortet werden darf: heute, eine offene Nachholrunde oder die Extrarunde
-function playableDay(game, date, kind = 'day') {
+function playableDay(game, date, kind = 'day', round = null) {
   const n = T.now();
+  if (isSofort(game) || round) {
+    // Sofort-Modus: jede noch offene Runde ist ohne Zeitlimit spielbar
+    const d = round ? dayById(game.id, round) : getDay(game.id, date || n.date, kind);
+    if (!d || d.voided) throw httpError(404, 'Diese Runde gibt es nicht.');
+    if (d.paid) throw httpError(409, 'Diese Runde ist schon aufgelöst.');
+    if (!isSofort(game) && d.kind === 'round') throw httpError(409, 'Diese Runde ist nicht offen.');
+    if (isSofort(game)) return d;
+  }
   if (kind === 'extra') {
     const d = getDay(game.id, date || n.date, 'extra');
     if (!extraOpen(d, n)) throw httpError(409, 'Die Extrarunde ist nicht offen.');
@@ -454,8 +667,8 @@ function stakeAvailable(game, playerId) {
 const stakeSteps = () => { const out = []; for (let v = 0; v <= cfg.MAX_STAKE; v += Math.max(1, cfg.STAKE_STEP)) out.push(v); return out; };
 
 // Frage aufdecken (mit Einsatz). Ab jetzt läuft die Zeit für den Tempo-Bonus.
-function openQuestion(game, player, idx, stake, date, kind) {
-  const day = playableDay(game, date, kind);
+function openQuestion(game, player, idx, stake, date, kind, round) {
+  const day = playableDay(game, date, kind, round);
   if (!Number.isInteger(idx) || idx < 0 || idx >= day.questions.length) throw httpError(400, 'Ungültige Frage.');
   const rows = answerRows(day.id, player.id);
   if (rows[idx]) throw httpError(409, 'Diese Frage hast du schon beantwortet.');
@@ -471,8 +684,8 @@ function openQuestion(game, player, idx, stake, date, kind) {
   return { ok: true };
 }
 
-function answer(game, player, idx, choice, date, kind, order) {
-  const day = playableDay(game, date, kind);
+function answer(game, player, idx, choice, date, kind, order, round) {
+  const day = playableDay(game, date, kind, round);
   if (!Number.isInteger(idx) || idx < 0 || idx >= day.questions.length) throw httpError(400, 'Ungültige Frage.');
   const q = day.questions[idx];
   const open = opensOf(day.id, player.id)[idx];
@@ -501,8 +714,8 @@ function answer(game, player, idx, choice, date, kind, order) {
 }
 
 // Duell-Frage beantworten (nur Tagesrunden)
-function answerDuel(game, player, value, date) {
-  const day = playableDay(game, date, 'day');
+function answerDuel(game, player, value, date, round) {
+  const day = playableDay(game, date, 'day', round);
   if (!day.duel) throw httpError(409, 'Heute gibt es keine Duell-Frage.');
   const v = Number(String(value).replace(',', '.'));
   if (!Number.isFinite(v) || Math.abs(v) > 1e12) throw httpError(400, 'Bitte eine Zahl eingeben.');
@@ -519,7 +732,7 @@ const duelOf = (dayId) => {
   return out;
 };
 
-const roundName = (d) => (d.kind === 'extra' ? 'Extrarunde' : d.replay ? `Nachholrunde für ${fmtDe(d.date)}` : 'Tagesrunde');
+const roundName = (d) => (d.kind === 'extra' ? 'Extrarunde' : d.kind === 'round' ? 'Runde' : d.replay ? `Nachholrunde für ${fmtDe(d.date)}` : 'Tagesrunde');
 // Runde komplett: alle Fragen beantwortet und (falls vorhanden) die Duell-Frage geschätzt
 const roundComplete = (d, playerId) =>
   db.prepare('SELECT COUNT(*) AS c FROM answers WHERE day_id = ? AND player_id = ?').get(d.id, playerId).c >= d.questions.length
@@ -529,11 +742,18 @@ const finishedRound = roundComplete;
 // Spieler hat alle Fragen einer Runde beantwortet -> Partner benachrichtigen, ggf. Extrarunde anbieten
 function onRoundFinished(game, player, day) {
   const players = gamePlayers(game.id);
+  if (isSofort(game)) {
+    // Sofort-Modus: sind alle fertig, wird direkt aufgelöst (die Auszahlungs-Push geht an alle)
+    if (players.every((p) => roundComplete(day, p.id))) { revealFinished(game, (d) => d.id === day.id); return; }
+    P.send(players.filter((p) => p.id !== player.id && !roundComplete(day, p.id)).map((p) => p.id), {
+      title: `${player.name} hat gespielt 🎯`, body: `Jetzt bist du dran – danach seht ihr sofort die Auflösung.`, url: gameUrl(game), tag: `done-${game.code}-${day.id}` });
+    return;
+  }
   const url = day.kind === 'extra' ? gameUrl(game, `/extra/${day.date}`) : day.replay ? gameUrl(game, `/tag/${day.date}`) : gameUrl(game);
   for (const p of players.filter((x) => x.id !== player.id)) {
     const done = finishedRound(day, p.id);
     P.send([p.id], done
-      ? { title: `${player.name} ist auch fertig ✅`, body: `Ihr habt beide die ${roundName(day)} gespielt. Auflösung um ${hh(cfg.PAYOUT_HOUR)} Uhr.`, url, tag: `done-${game.code}-${day.id}` }
+      ? { title: `${player.name} ist auch fertig ✅`, body: `Ihr habt beide die ${roundName(day)} gespielt. Auflösung um ${hh(cfg.PAYOUT_HOUR)} Uhr – oder stimmt ab, sie jetzt aufzudecken.`, url, tag: `done-${game.code}-${day.id}` }
       : { title: `${player.name} hat gespielt 🎯`, body: `${player.name} hat die ${roundName(day)} abgeschlossen – jetzt bist du dran!`, url, tag: `done-${game.code}-${day.id}` });
   }
 
@@ -552,7 +772,7 @@ function finishedAt(day, playerId) {
 // z. B. weil der Server gerade aktualisiert wurde).
 function maybeOfferExtra(game, day, players = gamePlayers(game.id)) {
   const n = T.now();
-  if (!day || day.kind !== 'day' || day.replay || day.paid || day.date !== n.date || isAfterPayout(n)) return false;
+  if (isSofort(game) || !day || day.kind !== 'day' || day.replay || day.paid || day.date !== n.date || isAfterPayout(n)) return false;
   if (players.length < 2 || getExtraOffer(game, n.date) || !gameOpts(game).extra) return false;
   if (!players.every((p) => roundComplete(day, p.id))) return false;
   const last = players.map((p) => finishedAt(day, p.id)).sort().pop();
@@ -636,8 +856,8 @@ const jokersOf = (dayId, playerId) =>
   db.prepare('SELECT idx, removed FROM jokers WHERE day_id = ? AND player_id = ?').all(dayId, playerId)
     .map((j) => ({ idx: j.idx, removed: JSON.parse(j.removed) }));
 
-function useJoker(game, player, idx, date, kind) {
-  const day = playableDay(game, date, kind);
+function useJoker(game, player, idx, date, kind, round) {
+  const day = playableDay(game, date, kind, round);
   if (!Number.isInteger(idx) || idx < 0 || idx >= day.questions.length) throw httpError(400, 'Ungültige Frage.');
   if (answerRows(day.id, player.id)[idx]) throw httpError(409, 'Diese Frage ist schon beantwortet.');
   if (!opensOf(day.id, player.id)[idx]) throw httpError(409, 'Bitte die Frage zuerst aufdecken.');
@@ -708,7 +928,7 @@ function payoutDay(day) {
   const game = db.prepare('SELECT * FROM games WHERE id = ?').get(day.game_id);
   const players = gamePlayers(day.game_id);
   const summary = [];
-  const kindName = day.kind === 'extra' ? 'Extrarunde' : day.replay ? 'Nachholrunde' : 'Tagesrunde';
+  const kindName = day.kind === 'extra' ? 'Extrarunde' : day.kind === 'round' ? 'Runde' : day.replay ? 'Nachholrunde' : 'Tagesrunde';
   const book = (pid, amount, reason) => amount && db.prepare('INSERT INTO ledger (game_id, player_id, amount, reason, ref) VALUES (?, ?, ?, ?, ?)')
     .run(day.game_id, pid, amount, reason, day.date);
 
@@ -757,7 +977,7 @@ function pushPayouts(paid) {
 function morningPush(n) {
   const start = Math.max(cfg.MORNING_HOUR, cfg.OPEN_HOUR);
   if (n.hour < start || isAfterPayout(n)) return;
-  for (const g of db.prepare('SELECT * FROM games WHERE week_start <= ?').all(n.date)) {
+  for (const g of db.prepare("SELECT * FROM games WHERE week_start <= ? AND play_mode <> 'sofort'").all(n.date)) {
     if (!P.once(g.id, `morning:${n.date}`)) continue;
     const players = gamePlayers(g.id);
     const day = getDay(g.id, n.date, 'day');
@@ -772,7 +992,7 @@ function morningPush(n) {
 // Abends: Erinnerung an alle, die die Tagesrunde noch nicht gespielt haben
 function reminderPush(n) {
   if (n.hour < cfg.REMINDER_HOUR || isAfterPayout(n)) return;
-  for (const g of db.prepare('SELECT * FROM games WHERE week_start <= ?').all(n.date)) {
+  for (const g of db.prepare("SELECT * FROM games WHERE week_start <= ? AND play_mode <> 'sofort'").all(n.date)) {
     if (!P.once(g.id, `reminder:${n.date}`)) continue;
     const players = gamePlayers(g.id);
     const day = getDay(g.id, n.date, 'day');
@@ -904,12 +1124,12 @@ function applyIfAgreed(game, date, req) {
 function closeWeekIfDue(game) {
   const n = T.now();
   const end = T.addDays(game.week_start, cfg.WEEK_DAYS - 1);
-  if (!(n.date > end || (n.date === end && isAfterPayout(n)))) return false;
+  if (!(n.date > end || (n.date === end && isAfterPayout(n) && !isSofort(game)))) return false;
 
   const played = db.prepare('SELECT COUNT(*) AS c FROM days WHERE game_id = ? AND week_no = ?').get(game.id, game.week_no).c;
   if (!played) {
     // Niemand hat gespielt: Woche einfach neu starten, ohne Archiv-Eintrag
-    db.prepare('UPDATE games SET week_start = ? WHERE id = ?').run(freshStart(n), game.id);
+    db.prepare('UPDATE games SET week_start = ? WHERE id = ?').run(isSofort(game) ? n.date : freshStart(n), game.id);
     return true;
   }
 
@@ -923,7 +1143,7 @@ function closeWeekIfDue(game) {
   const winners = max > 0 ? Object.keys(scores).filter((id) => scores[id] === max).map(Number) : [];
 
   let next = T.addDays(end, 1);
-  if (next < n.date) next = freshStart(n); // lange Pause -> ab heute/morgen neu
+  if (next < n.date) next = isSofort(game) ? n.date : freshStart(n); // lange Pause -> ab heute/morgen neu
 
   tx(() => {
     db.prepare('INSERT OR IGNORE INTO weeks (game_id, week_no, start_date, end_date, scores, winners) VALUES (?, ?, ?, ?, ?, ?)')
@@ -933,6 +1153,8 @@ function closeWeekIfDue(game) {
         .run(game.id, id, cfg.WEEK_WIN_BONUS, winners.length > 1 ? `Wochensieg (geteilt), Woche ${game.week_no}` : `Wochensieg, Woche ${game.week_no}`, `W${game.week_no}`);
     }
     db.prepare('UPDATE games SET week_no = week_no + 1, week_start = ? WHERE id = ?').run(next, game.id);
+    // Sofort-Modus: eine noch laufende Runde zählt für die neue Woche
+    if (isSofort(game)) db.prepare('UPDATE days SET week_no = ? WHERE game_id = ? AND week_no = ? AND paid = 0').run(game.week_no + 1, game.id, game.week_no);
     if (game.theme_mode) {
       db.prepare('UPDATE games SET week_theme = NULL, theme_chooser = ? WHERE id = ?').run(winners.length === 1 ? winners[0] : null, game.id);
     }
@@ -954,7 +1176,7 @@ function closeWeekIfDue(game) {
 // Läuft jede Minute (und bei Bedarf). force = heutige Runden sofort auszahlen (Admin/Test).
 function tick(force = false) {
   const n = T.now();
-  const due = db.prepare('SELECT * FROM days WHERE paid = 0').all().filter((d) =>
+  const due = db.prepare("SELECT d.* FROM days d JOIN games g ON g.id = d.game_id WHERE d.paid = 0 AND g.play_mode <> 'sofort'").all().filter((d) =>
     dueOf(d) < n.date || (dueOf(d) === n.date && (isAfterPayout(n) || force)));
   const paid = [];
   for (const d of due) {
@@ -988,9 +1210,9 @@ function overview(game, me) {
     WHERE d.game_id = ? AND d.week_no = ? GROUP BY r.player_id`).all(game.id, game.week_no)
     .forEach((r) => (weekScores[r.player_id] = r.pts));
 
-  const days = db.prepare('SELECT * FROM days WHERE game_id = ? ORDER BY date DESC LIMIT 60').all(game.id)
+  const days = db.prepare('SELECT * FROM days WHERE game_id = ? ORDER BY date DESC, id DESC LIMIT 80').all(game.id)
     .map(parseDay).map((d) => ({
-      date: d.date, kind: d.kind, week: d.week_no, genre: d.genre, paid: !!d.paid, voided: !!d.voided, replay: d.replay,
+      id: d.id, seq: d.seq, date: d.date, kind: d.kind, week: d.week_no, genre: d.genre, paid: !!d.paid, voided: !!d.voided, replay: d.replay,
       due: dueOf(d), replayOpen: replayOpen(d, n),
       results: d.paid ? db.prepare('SELECT player_id AS id, correct, total, points FROM results WHERE day_id = ?').all(d.id) : [],
     }));
@@ -1012,6 +1234,8 @@ function overview(game, me) {
 
   return {
     code: game.code, name: game.name, genres: game.genres, mode: game.mode, perDay: game.per_day, options: gameOpts(game),
+    playMode: isSofort(game) ? 'sofort' : 'abend', status: statusOf(game, me), votes: votesView(game, me),
+    canReveal: !isSofort(game) && revealable(game).length > 0,
     difficulty: normDifficulty(game.difficulty),
     isOwner: game.owner_id === me.id, maxPlayers: cfg.MAX_PLAYERS, publicUrl: cfg.PUBLIC_URL,
     week: { no: game.week_no, start: game.week_start, end: weekEnd, length: cfg.WEEK_DAYS,
@@ -1031,6 +1255,7 @@ function dayView(game, me, date, st, kind = 'day') {
   const day = st ? st.day : getDay(game.id, date, kind);
   if (!st && (replayOpen(day) || extraOpen(day))) st = { state: 'open', date, day };
   const base = { state: st ? st.state : day ? (day.paid ? 'paid' : 'pending') : 'none', date,
+    round: day ? day.id : null, seq: day ? day.seq : 0, playMode: isSofort(game) ? 'sofort' : 'abend',
     kind: day ? day.kind : kind, replay: day ? day.replay : 0, voided: day ? !!day.voided : false, due: day ? dueOf(day) : date,
     msUntilPayout: T.msUntilHour(cfg.PAYOUT_HOUR), payoutHour: cfg.PAYOUT_HOUR };
   if (!day) return base;
@@ -1098,6 +1323,26 @@ function dayView(game, me, date, st, kind = 'day') {
   return view;
 }
 
+// Sofort-Modus: aktuelle Runde oder (wenn keine offen ist) die letzte Auflösung
+function playView(game, me) {
+  closeWeekIfDue(game);
+  game = getGame(game.code);
+  const cur = openRounds(game)[0];
+  if (cur) return dayView(game, me, cur.date, { state: 'open', date: cur.date, day: cur });
+  const last = parseDay(db.prepare('SELECT * FROM days WHERE game_id = ? AND paid = 1 AND voided = 0 ORDER BY id DESC LIMIT 1').get(game.id));
+  const v = last ? dayView(game, me, last.date, { state: 'paid', date: last.date, day: last }) : { state: 'none', playMode: 'sofort' };
+  return { ...v, idle: true, roundsThisWeek: db.prepare('SELECT COUNT(*) AS c FROM days WHERE game_id = ? AND week_no = ? AND paid = 1').get(game.id, game.week_no).c };
+}
+
+// Einzelne Runde über ihre ID (Sofort-Runden in der Wochenübersicht)
+function roundView(game, me, id) {
+  const d = dayById(game.id, id);
+  if (!d) throw httpError(404, 'Diese Runde gibt es nicht.');
+  const open = !d.paid && (isSofort(game) || replayOpen(d) || extraOpen(d));
+  if (!d.paid && !open) throw httpError(403, `Die Auflösung gibt es erst um ${cfg.PAYOUT_HOUR}:00 Uhr.`);
+  return dayView(game, me, d.date, { state: d.paid ? 'paid' : 'open', date: d.date, day: d });
+}
+
 const ledgerOf = (gameId, playerId) => db.prepare(
   'SELECT amount, reason, ref, created_at FROM ledger WHERE game_id = ? AND player_id = ? ORDER BY id DESC LIMIT 200').all(gameId, playerId);
 
@@ -1121,4 +1366,5 @@ module.exports = {
   openQuestion, answerDuel, stakeAvailable, bank, loadOverrides, gamePlayers, getDay, isCorrect, answerRows,
   updateSettings, renamePlayer, setAvatar, clearAvatar, AVATAR_DIR, useJoker, requestDayAction, answerDayRequest, answerExtra,
   todayState, answer, tick, overview, dayView, ledgerOf, httpError,
+  dayById, isSofort, startRound, requestVote, answerVote, nudge, playView, roundView, statusOf,
 };

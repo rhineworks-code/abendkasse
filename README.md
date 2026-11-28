@@ -79,6 +79,12 @@ Damit das fair bleibt, müssen **alle Mitspieler zustimmen**. Die Anfrage ersche
 
 **Themenwoche:** Unter **Woche → Themenwoche** einschalten. Dann dreht sich eine ganze Woche um ein Genre. Der **Wochensieger wählt das Thema der nächsten Woche** und bekommt dazu eine Push-Nachricht. Wählt niemand bis zur ersten Runde der neuen Woche, entscheidet der Zufall. Bei 10 Fragen am Tag kann sich innerhalb einer Themenwoche eine Frage wiederholen, weil ein Genre nur rund 70 Fragen hat.
 
+**Spielmodus:** Jedes Spiel läuft in einem von zwei Modi – wählbar beim Anlegen und später unter ⚙️ (Wechsel nur, wenn alle zustimmen):
+- **⚡ Sofort** (Standard für neue Spiele): Runden jederzeit starten. Sobald beide fertig sind, wird sofort aufgedeckt und ausgezahlt – kein Zeitlimit, danach direkt „Neue Runde starten“. Mit „👋 Anstupsen“ erinnert man den Partner.
+- **🌙 Abendkasse:** Eine Tagesrunde, Auszahlung um 20 Uhr. Sind beide schon fertig, kann man per Abstimmung „Jetzt aufdecken“ (gilt für Tagesrunde, Nachholrunden und Extrarunde).
+
+Die Spieleliste zeigt bei jedem Spiel, was als Nächstes ansteht: „Du bist dran“, „Warte auf …“, „Neue Runde starten“ usw.
+
 **Spieloptionen:** Über **⚙️ Optionen** im Spiel lassen sich jederzeit Name, Genres, Fragen-Mix, Schwierigkeit, Fragen pro Tag (5/10/15/20) sowie Joker (aus/1/2), Einsätze, Tempo-Bonus, Duell-Frage und Extrarunde ändern. Jede Runde merkt sich die Optionen, mit denen sie erstellt wurde – Änderungen gelten ab der nächsten Runde, der Mitspieler bekommt eine Nachricht.
 
 **🎓 Training:** Alleine üben, ohne Punkte und ohne Warten: Genres, Schwierigkeit und Anzahl (5/10/20) wählen, jede Antwort wird sofort mit Erklärung aufgelöst, danach direkt „Neue Runde“. Bevorzugt kommen Fragen, die man noch nie gesehen hat. „Fehler wiederholen“ nimmt Fragen, die man zuletzt falsch hatte – aus Training und Spielrunden. Damit Training im Duell keinen Vorteil bringt, kommen dort Fragen, die einer der Spieler schon geübt hat, erst dran, wenn sonst nichts mehr übrig ist.
