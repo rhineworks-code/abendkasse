@@ -397,3 +397,8 @@ details.rules summary { color: var(--text); }
 .big-btn { font-size: 1.1rem; padding: 14px 26px; }
 h2.sect { font-size: 1rem; color: var(--muted); margin: 22px 0 8px; font-weight: 700; }
 [hidden] { display: none !important; }
+details.pastweek summary { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; cursor: pointer; list-style: none; }
+details.pastweek summary::-webkit-details-marker { display: none; }
+details.pastweek summary::after { content: '›'; color: var(--muted); transition: transform .2s; }
+details.pastweek[open] summary::after { transform: rotate(90deg); }
+details.pastweek { margin-bottom: 10px; }

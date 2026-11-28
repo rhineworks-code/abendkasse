@@ -816,7 +816,10 @@
     }
 
     if (d.state === 'upcoming') {
-      $tab.innerHTML = `<div class="card center hero"><div class="big">🌙</div><h2>Die Woche startet morgen</h2><p class="muted">Ab Mitternacht gibt's die ersten Fragen. Auflösung jeden Abend um ${hh} Uhr.</p></div>`;
+      const last = g.days.find((x) => x.paid && !x.voided);
+      $tab.innerHTML = `<div class="card center hero"><div class="big">🌙</div><h2>Die neue Woche startet morgen</h2><p class="muted">Ab Mitternacht gibt's die ersten Fragen. Auflösung jeden Abend um ${hh} Uhr.</p>
+        <div class="row" style="justify-content:center">${last ? `<a class="btn" href="#/g/${g.code}/runde/${last.id}">Letzte Auflösung ansehen</a>` : ''}
+        ${g.weeks.length ? `<a class="btn ghost" href="#/g/${g.code}/woche">Alle Runden der letzten Woche</a>` : ''}</div></div>`;
       return after();
     }
     if (d.state === 'waiting') {
@@ -827,7 +830,7 @@
       const last = g.days.find((x) => x.paid);
       $tab.innerHTML = `<div class="card center hero"><div class="big">🌙</div><h2>Für heute ist Kassenschluss</h2>
         <p class="muted">Heute wurde keine Runde gespielt. Morgen ab Mitternacht geht's weiter.</p>
-        ${last ? `<a class="btn ghost" href="#/g/${g.code}/tag/${last.date}">Letzte Auflösung ansehen</a>` : ''}</div>`;
+        ${last ? `<a class="btn ghost" href="#/g/${g.code}/runde/${last.id}">Letzte Auflösung ansehen</a>` : ''}</div>`;
       return after();
     }
     if (d.state === 'paid') { renderReveal($tab, g, d, true); return after(); }
@@ -1180,15 +1183,19 @@
     }
     const sofort = g.playMode === 'sofort';
     const rounds = g.days.filter((x) => x.week === g.week.no).slice().reverse();
+    // Runden einer Woche als antippbare Liste (für vergangene Wochen und den Sofort-Modus)
+    const roundRows = (list) => { let k = 0; return list.map((d) => {
+      if (d.kind === 'round') k++;
+      const res = d.voided ? '<span class="muted small">gestrichen</span>' : d.paid
+        ? d.results.map((r) => `<span class="small">${esc(byId[r.id]?.name || '?')} <b>${r.correct}/${r.total}</b></span>`).join(' · ') : '<span class="pill">offen</span>';
+      const label = d.kind === 'round' ? `Runde ${k}` : d.kind === 'extra' ? '🎲 Extrarunde' : d.replay ? '🔁 Nachgeholt' : 'Tagesrunde';
+      const inner = `<span>${label} · ${fmtDate(d.date)}${d.genre ? ` <span class="pill">${esc(d.genre)}</span>` : ''}</span><span>${res}</span>`;
+      return `<div class="drow">${d.voided || !d.paid ? `<div class="d">${inner}</div>` : `<a class="d" href="#/g/${g.code}/runde/${d.id}">${inner}</a>`}</div>`;
+    }).join(''); };
     const roundList = `
       <div class="card daylist">
         <h2 style="margin-top:0">Woche ${g.week.no} <span class="small muted">${fmtDate(g.week.start)} – ${fmtDate(g.week.end)}</span></h2>
-        ${rounds.length ? (() => { let k = 0; return rounds.map((d) => { if (d.kind === 'round') k++;
-          const res = d.voided ? '<span class="muted small">gestrichen</span>' : d.paid
-            ? d.results.map((r) => `<span class="small">${esc(byId[r.id]?.name || '?')} <b>${r.correct}/${r.total}</b></span>`).join(' · ') : '<span class="pill">läuft</span>';
-          const label = d.kind === 'round' ? `Runde ${k}` : d.kind === 'extra' ? '🎲 Extrarunde' : d.replay ? '🔁 Nachholrunde' : 'Tagesrunde';
-          return `<div class="drow"><a class="d" href="#/g/${g.code}/runde/${d.id}"><span>${label} · ${fmtDate(d.date)}${d.genre ? ` <span class="pill">${esc(d.genre)}</span>` : ''}</span><span>${res}</span></a></div>`;
-        }).join(''); })() : '<p class="muted" style="margin:0">Diese Woche noch keine Runde – leg los!</p>'}
+        ${rounds.length ? roundRows(rounds) : '<p class="muted" style="margin:0">Diese Woche noch keine Runde – leg los!</p>'}
       </div>`;
     $tab.innerHTML = `
       ${sofort ? roundList : `<div class="card daylist">
@@ -1234,11 +1241,15 @@
       </div></details>
 
       <h2>Vergangene Wochen</h2>
-      ${g.weeks.length ? `<div class="card daylist">${g.weeks.map((w) => `
-        <div class="d"><span>Woche ${w.week} <span class="muted small">${fmtDate(w.start)} – ${fmtDate(w.end)}</span></span>
-        <span>${w.winners.length ? '♛ ' + w.winners.map((id) => esc(byId[id]?.name || '?')).join(' & ') : '<span class="muted">kein Sieger</span>'}
-        <span class="muted small">(${Object.entries(w.scores).map(([id, s]) => `${esc(byId[id]?.name || '?')} ${s}`).join(' : ')})</span></span></div>`).join('')}</div>`
-        : '<p class="muted">Noch keine abgeschlossene Woche.</p>'}`;
+      ${g.weeks.length ? g.weeks.map((w) => {
+        const list = g.days.filter((x) => x.week === w.week).slice().reverse();
+        return `<details class="card daylist pastweek">
+          <summary><span><b>Woche ${w.week}</b> <span class="muted small">${fmtDate(w.start)} – ${fmtDate(w.end)}</span></span>
+          <span>${w.winners.length ? '♛ ' + w.winners.map((id) => esc(byId[id]?.name || '?')).join(' & ') : '<span class="muted">kein Sieger</span>'}
+          <span class="muted small">(${Object.entries(w.scores).map(([id, s]) => `${esc(byId[id]?.name || '?')} ${s}`).join(' : ')})</span></span></summary>
+          <div style="margin-top:8px">${list.length ? roundRows(list) : '<p class="muted small" style="margin:0">Keine Runden gespeichert.</p>'}</div>
+        </details>`;
+      }).join('') : '<p class="muted">Noch keine abgeschlossene Woche.</p>'}`;
 
     const thm = document.getElementById('thmode');
     if (thm) thm.onchange = async () => {
