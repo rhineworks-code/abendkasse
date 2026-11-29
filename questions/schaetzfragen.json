@@ -73,5 +73,14 @@
     {"type": "estimate", "q": "Wie hoch ist der Kölner Dom?", "answer": 157, "unit": "Meter", "explain": "Er war von 1880 bis 1884 das höchste Gebäude der Welt."},
     {"type": "estimate", "q": "Wie lang ist die Golden Gate Bridge insgesamt?", "answer": 2737, "unit": "Meter", "explain": "Sie wurde 1937 eröffnet."},
     {"type": "estimate", "q": "Wie viele Stockwerke hat der Burj Khalifa?", "answer": 163, "unit": "Stockwerke", "explain": "Dazu kommen noch technische Etagen in der Spitze."}
+  ],
+  "Wirtschaft & Recht": [
+    {"type": "estimate", "q": "Wie lautet die Nummer des letzten Artikels im Grundgesetz?", "answer": 146, "unit": "", "explain": "Artikel 146 regelt, wann das Grundgesetz seine Gültigkeit verliert – wenn sich das Volk eine neue Verfassung gibt."},
+    {"type": "estimate", "q": "Wie viele Paragrafen hat das Bürgerliche Gesetzbuch ungefähr?", "answer": 2385, "unit": "Paragrafen", "explain": "Der letzte ist § 2385 – dazu kommen viele eingefügte Paragrafen mit Buchstaben."},
+    {"type": "estimate", "q": "In welchem Jahr wurde die Deutsche Bundesbank gegründet?", "answer": 1957, "unit": "", "explain": "Sie löste damals die Bank deutscher Länder ab."},
+    {"type": "estimate", "q": "Wie viel Cent betrug der gesetzliche Mindestlohn bei seiner Einführung 2015 pro Stunde?", "answer": 850, "unit": "Cent", "explain": "8,50 Euro pro Stunde."},
+    {"type": "estimate", "q": "In welchem Jahr ging die Deutsche Telekom an die Börse?", "answer": 1996, "unit": "", "explain": "Die „T-Aktie“ wurde als Volksaktie beworben."},
+    {"type": "estimate", "q": "Wie viele Abgeordnete hat der Bundestag seit der Wahlrechtsreform höchstens?", "answer": 630, "unit": "Abgeordnete", "explain": "Die Reform sollte das ständige Anwachsen durch Überhang- und Ausgleichsmandate beenden."},
+    {"type": "estimate", "q": "Wie viele Mitglieder hatte die Bundesversammlung, die 2022 den Bundespräsidenten wählte?", "answer": 1472, "unit": "Mitglieder", "explain": "Alle Bundestagsabgeordneten und ebenso viele Vertreter der Länder."}
   ]
 }
