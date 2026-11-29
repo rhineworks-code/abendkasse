@@ -260,6 +260,6 @@ src/reports.js    Gemeldete Fragen, Korrekturen am Katalog
 src/backup.js     Nächtliche Sicherung
 src/push.js       Web-Push
 src/updater.js    Update-Prüfung (GitHub) und Anstoßen des Updaters
-questions/        mitgelieferte Fragen (1289 in 9 Genres inkl. Wahr/Falsch, Reihenfolge und 60 Flaggen, dazu 59 Schätzfragen; alle mit Erklärung)
+questions/        mitgelieferte Fragen (1289 in 9 Genres inkl. Wahr/Falsch, Reihenfolge und 60 Flaggen, dazu 66 Schätzfragen; alle mit Erklärung)
 public/           Frontend
 ```
