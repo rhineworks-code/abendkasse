@@ -57,6 +57,7 @@ function addRow(genre, row, id) {
 function addFile(file, prefix) {
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (Array.isArray(raw.laender)) return addFlags(raw.laender);
+  if (Array.isArray(raw.umrisse)) return addOutlines(raw.umrisse);
   for (const [genre, list] of Object.entries(raw)) {
     if (!Array.isArray(list)) continue;
     list.forEach((row, i) => addRow(genre, row, `${prefix}:${slug(genre)}:${i}`));
@@ -71,6 +72,18 @@ function addFlags(list) {
       id: `flag:${code}`, genre: 'Geografie', type: 'image', q: 'Welches Land hat diese Flagge?',
       image: `/flags/${code}.svg`, correct: name, wrong: null, level: clampLevel(level), explain: hint || '',
       wrongPool: names.filter((n) => n.name !== name),
+    });
+  }
+}
+
+// Länderumrisse als Bildfragen (Genre Geografie). Falsche Antworten bevorzugt vom selben Kontinent.
+function addOutlines(list) {
+  const names = list.map((l) => ({ name: l[1], level: l[3], group: l[4] }));
+  for (const [code, name, hint, level, group] of list) {
+    bank.push({
+      id: `outline:${code}`, genre: 'Geografie', type: 'image', q: 'Welches Land hat diesen Umriss?',
+      image: `/outlines/${code}.svg`, correct: name, wrong: null, level: clampLevel(level), explain: hint || '',
+      wrongPool: names.filter((n) => n.name !== name), group,
     });
   }
 }

@@ -39,7 +39,7 @@ const normDifficulty = (d) => (DIFFICULTIES[d] ? d : 'mittel');
 
 // Spieloptionen pro Spiel. Jede Runde merkt sich die Optionen, mit denen sie erstellt wurde –
 // Änderungen gelten so erst ab der nächsten Runde und eine laufende Runde bleibt fair.
-const DEFAULT_OPTS = () => ({ jokers: Math.min(2, Math.max(0, cfg.JOKERS_PER_DAY)), stakes: true, tempo: true, duel: true, extra: true });
+const DEFAULT_OPTS = () => ({ jokers: Math.min(2, Math.max(0, cfg.JOKERS_PER_DAY)), stakes: true, tempo: true, duel: true, extra: true, reveal: true });
 function normOpts(o = {}) {
   const d = DEFAULT_OPTS();
   return {
@@ -48,11 +48,19 @@ function normOpts(o = {}) {
     tempo: o.tempo === undefined ? d.tempo : !!o.tempo,
     duel: o.duel === undefined ? d.duel : !!o.duel,
     extra: o.extra === undefined ? d.extra : !!o.extra,
+    reveal: o.reveal === undefined ? d.reveal : !!o.reveal,
   };
 }
 const gameOpts = (g) => normOpts(typeof g.opts === 'string' ? JSON.parse(g.opts) : g.opts || {});
 const dayOpts = (d) => normOpts(d.opts || {});
-const isFast = (o, a) => o.tempo && a && a.ms != null && a.ms <= cfg.TEMPO_SECONDS * 1000;
+// Bildfragen mit Aufdecken: statt Tempo-Bonus gibt es Punkte je nach Sekunde (Antwort muss richtig sein)
+const isReveal = (o, q) => !!(o.reveal && q && q.type === 'image');
+const revealBonus = (o, q, a) => {
+  if (!isReveal(o, q) || !a || a.ms == null) return 0;
+  const left = Math.ceil((cfg.REVEAL_SECONDS * 1000 - a.ms) / 1000);
+  return Math.max(0, Math.min(cfg.REVEAL_SECONDS, left)) * Math.round(cfg.REVEAL_MAX_BONUS / cfg.REVEAL_SECONDS);
+};
+const isFast = (o, a, q) => !isReveal(o, q) && o.tempo && a && a.ms != null && a.ms <= cfg.TEMPO_SECONDS * 1000;
 
 // Zufällige Reihenfolge mit Gewichten (Efraimidis-Spirakis)
 function weightedOrder(list, weightOf) {
@@ -160,7 +168,7 @@ function joinGame(code, player) {
 }
 
 // Einstellungen eines laufenden Spiels ändern (gilt ab der nächsten neuen Runde)
-const OPT_LABEL = { jokers: 'Joker', stakes: 'Einsätze', tempo: 'Tempo-Bonus', duel: 'Duell-Frage', extra: 'Extrarunde' };
+const OPT_LABEL = { jokers: 'Joker', stakes: 'Einsätze', tempo: 'Tempo-Bonus', duel: 'Duell-Frage', extra: 'Extrarunde', reveal: 'Bilder aufdecken' };
 function updateSettings(game, player, { difficulty, themeMode, theme, name, genres, mode, perDay, options }) {
   const changes = [];
   if (difficulty !== undefined && difficulty !== game.difficulty) {
@@ -343,8 +351,10 @@ function snapshot(q) {
   }
   let wrong = q.wrong;
   if (!wrong && q.wrongPool) {
+    // erst gleicher Kontinent (Umrisse), sonst gleiche Stufe, sonst alle
+    const sameGroup = q.group ? q.wrongPool.filter((w) => w.group === q.group) : [];
     const same = q.wrongPool.filter((w) => w.level === q.level);
-    wrong = shuffle(same.length >= 3 ? same : q.wrongPool).slice(0, 3).map((w) => w.name);
+    wrong = shuffle(sameGroup.length >= 3 ? sameGroup : same.length >= 3 ? same : q.wrongPool).slice(0, 3).map((w) => w.name);
   }
   const options = shuffle([q.correct, ...wrong]);
   return { ...base, options, answer: options.indexOf(q.correct), image: q.image || null };
@@ -893,20 +903,22 @@ function scoreRound(day, playerId, duelPts = 0) {
   const opens = opensOf(day.id, playerId);
   const total = day.questions.length;
   const opt = dayOpts(day);
-  let correct = 0, base = 0, tempo = 0, tempoCount = 0, stakeNet = 0, stakeWon = 0, stakeLost = 0;
+  let correct = 0, base = 0, tempo = 0, tempoCount = 0, stakeNet = 0, stakeWon = 0, stakeLost = 0, reveal = 0, revealCount = 0;
   day.questions.forEach((q, i) => {
     const a = rows[i];
     const ok = isCorrect(q, a);
     const stake = (a ? a.stake : opens[i]?.stake) || 0;
     if (ok) {
       correct++; base += cfg.POINTS_PER_CORRECT;
-      if (isFast(opt, a)) { tempo += cfg.TEMPO_BONUS; tempoCount++; }
+      if (isFast(opt, a, q)) { tempo += cfg.TEMPO_BONUS; tempoCount++; }
+      const rb = revealBonus(opt, q, a);
+      if (rb) { reveal += rb; revealCount++; }
     }
     if (stake) { if (ok) { stakeNet += stake; stakeWon += stake; } else { stakeNet -= stake; stakeLost += stake; } }
   });
   const perfect = correct === total && total > 0 ? cfg.PERFECT_DAY_BONUS : 0;
-  const points = base + perfect + tempo + stakeNet + duelPts;
-  return { correct, total, base, perfect, tempo, tempoCount, stakeNet, stakeWon, stakeLost, duel: duelPts, points };
+  const points = base + perfect + tempo + reveal + stakeNet + duelPts;
+  return { correct, total, base, perfect, tempo, tempoCount, reveal, revealCount, stakeNet, stakeWon, stakeLost, duel: duelPts, points };
 }
 
 // Duell: wer am nächsten dran ist, bekommt DUEL_POINTS (bei Gleichstand geteilt)
@@ -942,6 +954,7 @@ function payoutDay(day) {
         .run(day.id, p.id, r.correct, r.total, r.points, JSON.stringify(r));
       book(p.id, r.base + r.perfect, `${kindName}: ${r.correct}/${r.total} richtig${r.perfect ? ' (inkl. Perfekt-Bonus)' : ''}`);
       book(p.id, r.tempo, `Tempo-Bonus: ${r.tempoCount}× unter ${cfg.TEMPO_SECONDS} s`);
+      book(p.id, r.reveal, `Bilderrätsel-Bonus: ${r.revealCount}× schnell erkannt`);
       book(p.id, r.stakeNet, `Einsätze: +${r.stakeWon} gewonnen, −${r.stakeLost} verloren`);
       book(p.id, r.duel, duel.winners.length > 1 ? 'Duell-Frage: Gleichstand' : 'Duell-Frage gewonnen');
       summary.push({ id: p.id, name: p.name, ...r, balance: p.balance + r.points });
@@ -1245,7 +1258,7 @@ function overview(game, me) {
     extra: (maybeOfferExtra(game, getDay(game.id, n.date, 'day'), players), extraView(game, me)), push: P.countFor(me.id) > 0,
     rules: { perCorrect: cfg.POINTS_PER_CORRECT, perfectBonus: cfg.PERFECT_DAY_BONUS, weekBonus: cfg.WEEK_WIN_BONUS, payoutHour: cfg.PAYOUT_HOUR,
       extraBefore: cfg.EXTRA_BEFORE_HOUR, extraQuestions: cfg.EXTRA_QUESTIONS, maxStake: cfg.MAX_STAKE,
-      tempoSeconds: cfg.TEMPO_SECONDS, tempoBonus: cfg.TEMPO_BONUS, duelPoints: cfg.DUEL_POINTS, reminderHour: cfg.REMINDER_HOUR },
+      tempoSeconds: cfg.TEMPO_SECONDS, tempoBonus: cfg.TEMPO_BONUS, revealSeconds: cfg.REVEAL_SECONDS, revealMax: cfg.REVEAL_MAX_BONUS, duelPoints: cfg.DUEL_POINTS, reminderHour: cfg.REMINDER_HOUR },
     theme: themeView(game, me, players),
     msUntilPayout: T.msUntilHour(cfg.PAYOUT_HOUR),
   };
@@ -1281,13 +1294,14 @@ function dayView(game, me, date, st, kind = 'day') {
         removed: myJokers.find((j) => j.idx === i)?.removed || [] });
       if (q.type === 'order') item.items = q.items; else item.options = q.options;
       if (o && !a) item.elapsed = now - o.opened_at;
-      if (a) item.fast = isFast(opt, a);
+      if (a) item.fast = isFast(opt, a, q);
       if (reveal) Object.assign(item, { id: q.id, answer: q.answer, explain: q.explain || '', correct: isCorrect(q, a) });
       return item;
     }),
     jokers: { total: opt.jokers, left: Math.max(0, opt.jokers - myJokers.length) },
     stake: { enabled: opt.stakes, steps: opt.stakes ? stakeSteps() : [0], available: stakeAvailable(game, me.id) },
     tempo: opt.tempo ? { seconds: cfg.TEMPO_SECONDS, bonus: cfg.TEMPO_BONUS } : null,
+    reveal: opt.reveal ? { seconds: cfg.REVEAL_SECONDS, max: cfg.REVEAL_MAX_BONUS } : null,
     options: opt,
     progress: players.map((p) => ({
       id: p.id, name: p.name, avatar: p.avatar, me: p.id === me.id,
@@ -1316,7 +1330,8 @@ function dayView(game, me, date, st, kind = 'day') {
         correct: r.correct, total: r.total, points: r.points, detail: r.detail ? JSON.parse(r.detail) : null,
         answers: Object.fromEntries(Object.entries(pr).map(([i, a]) => [i, shownAnswer(day.questions[i], a)])),
         stakes: Object.fromEntries(Object.entries(pr).map(([i, a]) => [i, a.stake])),
-        fast: Object.entries(pr).filter(([i, a]) => isCorrect(day.questions[i], a) && isFast(opt, a)).map(([i]) => +i),
+        fast: Object.entries(pr).filter(([i, a]) => isCorrect(day.questions[i], a) && isFast(opt, a, day.questions[i])).map(([i]) => +i),
+        revealPts: Object.fromEntries(Object.entries(pr).filter(([i, a]) => isCorrect(day.questions[i], a)).map(([i, a]) => [i, revealBonus(opt, day.questions[i], a)]).filter(([, v]) => v)),
         jokers: jokersOf(day.id, p.id).map((j) => j.idx) };
     });
   }

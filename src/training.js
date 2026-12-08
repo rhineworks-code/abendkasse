@@ -28,7 +28,7 @@ function openMistakes(playerId) {
   return new Set(Object.entries(last).filter(([, v]) => !v.ok).map(([k]) => k));
 }
 
-function start(player, { genres, difficulty, count, mode }) {
+function start(player, { genres, difficulty, count, mode, images }) {
   const g = G();
   const known = new Set(Q.genres().map((x) => x.name));
   genres = (Array.isArray(genres) ? genres : []).filter((x) => known.has(x));
@@ -37,7 +37,8 @@ function start(player, { genres, difficulty, count, mode }) {
   count = COUNTS.includes(Number(count)) ? Number(count) : 10;
   mode = mode === 'fehler' ? 'fehler' : 'neu';
 
-  const all = g.bank().filter((q) => genres.includes(q.genre));
+  const all = g.bank().filter((q) => genres.includes(q.genre) && (!images || q.type === 'image'));
+  if (!all.length) throw httpError(409, 'In diesen Genres gibt es keine Bilderrätsel – wähle Geografie oder Wirtschaft & Recht.');
   let picked;
   if (mode === 'fehler') {
     const wrong = openMistakes(player.id);
@@ -58,7 +59,7 @@ function start(player, { genres, difficulty, count, mode }) {
   }
   const questions = picked.map(g.snapshot);
   const r = db.prepare('INSERT INTO train_rounds (player_id, mode, settings, questions) VALUES (?, ?, ?, ?)')
-    .run(player.id, mode, JSON.stringify({ genres, difficulty, count }), JSON.stringify(questions));
+    .run(player.id, mode, JSON.stringify({ genres, difficulty, count, images: !!images }), JSON.stringify(questions));
   return view(player, Number(r.lastInsertRowid));
 }
 

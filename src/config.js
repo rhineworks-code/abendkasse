@@ -27,6 +27,9 @@ module.exports = {
   STAKE_STEP: int(process.env.STAKE_STEP, 10),
   TEMPO_SECONDS: int(process.env.TEMPO_SECONDS, 10),     // richtig innerhalb dieser Zeit -> Tempo-Bonus
   TEMPO_BONUS: int(process.env.TEMPO_BONUS, 2),
+  // Bildfragen: Bild wird in REVEAL_SECONDS scharf, pro übriger Sekunde gibt es Punkte (bis REVEAL_MAX_BONUS)
+  REVEAL_SECONDS: int(process.env.REVEAL_SECONDS, 10),
+  REVEAL_MAX_BONUS: int(process.env.REVEAL_MAX_BONUS, 10),
   DUEL_POINTS: int(process.env.DUEL_POINTS, 20),         // Duell-Frage: wer näher dran ist
   REMINDER_HOUR: int(process.env.REMINDER_HOUR, 18),     // Erinnerung, falls noch nicht gespielt
   BACKUP_DIR: process.env.BACKUP_DIR || '/backups',

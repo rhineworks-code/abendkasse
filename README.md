@@ -85,6 +85,9 @@ Damit das fair bleibt, müssen **alle Mitspieler zustimmen**. Die Anfrage ersche
 
 Die Spieleliste zeigt bei jedem Spiel, was als Nächstes ansteht: „Du bist dran“, „Warte auf …“, „Neue Runde starten“ usw.
 
+**🖼️ Bilderrätsel:** Flaggen (60), Länderumrisse (66, Geografie) und Verkehrszeichen (42, Wirtschaft & Recht). Mit der Spielregel „Bilderrätsel aufdecken“ (Standard: an) startet das Bild verschwommen und wird in 10 Sekunden scharf – pro übriger Sekunde gibt es bei richtiger Antwort +1 Punkt (bis +10), danach die normale Punktzahl. Im Training gibt es den Filter „Nur Bilderrätsel“.
+Die Umrisse erzeugt `tools/gen-outlines.mjs` aus Natural Earth (gemeinfrei), die Verkehrszeichen zeichnet `tools/gen-signs.py` nach (amtliche Zeichen sind gemeinfrei).
+
 **Spieloptionen:** Über **⚙️ Optionen** im Spiel lassen sich jederzeit Name, Genres, Fragen-Mix, Schwierigkeit, Fragen pro Tag (5/10/15/20) sowie Joker (aus/1/2), Einsätze, Tempo-Bonus, Duell-Frage und Extrarunde ändern. Jede Runde merkt sich die Optionen, mit denen sie erstellt wurde – Änderungen gelten ab der nächsten Runde, der Mitspieler bekommt eine Nachricht.
 
 **🎓 Training:** Alleine üben, ohne Punkte und ohne Warten: Genres, Schwierigkeit und Anzahl (5/10/20) wählen, jede Antwort wird sofort mit Erklärung aufgelöst, danach direkt „Neue Runde“. Bevorzugt kommen Fragen, die man noch nie gesehen hat. „Fehler wiederholen“ nimmt Fragen, die man zuletzt falsch hatte – aus Training und Spielrunden. Damit Training im Duell keinen Vorteil bringt, kommen dort Fragen, die einer der Spieler schon geübt hat, erst dran, wenn sonst nichts mehr übrig ist.
@@ -260,6 +263,6 @@ src/reports.js    Gemeldete Fragen, Korrekturen am Katalog
 src/backup.js     Nächtliche Sicherung
 src/push.js       Web-Push
 src/updater.js    Update-Prüfung (GitHub) und Anstoßen des Updaters
-questions/        mitgelieferte Fragen (1289 in 9 Genres inkl. Wahr/Falsch, Reihenfolge und 60 Flaggen, dazu 66 Schätzfragen; alle mit Erklärung)
+questions/        mitgelieferte Fragen (1397 in 9 Genres inkl. Wahr/Falsch, Reihenfolge und 168 Bilderrätseln, dazu 66 Schätzfragen; alle mit Erklärung)
 public/           Frontend
 ```

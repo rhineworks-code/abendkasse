@@ -152,6 +152,17 @@
       el.textContent = `${fast ? '⚡ ' : '⏱ '}${s.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
       el.classList.toggle('fast', fast);
     });
+    // Bilderrätsel: Bild wird in data-sec Sekunden scharf, Bonus zählt herunter
+    document.querySelectorAll('.qimg.rev[data-start]').forEach((el) => {
+      const f = Math.min(1, (Date.now() - +el.dataset.start) / 1000 / +el.dataset.sec);
+      el.style.filter = f >= 1 ? 'none' : `blur(${(24 * Math.pow(1 - f, 1.6)).toFixed(1)}px) saturate(${(0.3 + 0.7 * f).toFixed(2)})`;
+    });
+    document.querySelectorAll('.revpts[data-start]').forEach((el) => {
+      const s = (Date.now() - +el.dataset.start) / 1000;
+      const left = Math.max(0, Math.ceil(+el.dataset.sec - s));
+      el.textContent = left > 0 ? `🖼️ +${left * (+el.dataset.per)} P` : '🖼️ normale Punkte';
+      el.classList.toggle('fast', left > 0);
+    });
   }, 100);
 
   // ---------- App installieren (PWA) ----------
@@ -904,6 +915,7 @@
 
       const start = Date.now() - (q.elapsed || 0);
       const stakePill = q.stake ? `<span class="pill stake">Einsatz ${q.stake} P</span>` : '';
+      const rev = !!(d.reveal && q.type === 'image');
       const canJoker = d.jokers.total > 0 && q.type !== 'order' && q.type !== 'tf' && q.options && q.options.length >= 4;
       const jokerHtml = !canJoker ? '' : q.removed.length ? '<span class="joker used">50:50 aktiv</span>'
         : d.jokers.left > 0 ? `<button class="joker" id="joker" title="Entfernt zwei falsche Antworten">50:50 <small>${d.jokers.left}×</small></button>`
@@ -921,8 +933,10 @@
       $tab.innerHTML = `${head}
         <div class="card">
           ${dots}${qhead}
-          <div class="spread" style="margin-bottom:6px">${d.tempo ? `<span class="timer" data-start="${start}" data-tempo="${d.tempo.seconds}">0,0 s</span>` : '<span></span>'}${stakePill}</div>
-          ${q.image ? `<img class="qimg" src="${esc(q.image)}" alt="Bild zur Frage">` : ''}
+          <div class="spread" style="margin-bottom:6px">${rev ? `<span class="timer revpts fast" data-start="${start}" data-sec="${d.reveal.seconds}" data-per="${Math.round(d.reveal.max / d.reveal.seconds)}">🖼️ +${d.reveal.max} P</span>`
+            : d.tempo ? `<span class="timer" data-start="${start}" data-tempo="${d.tempo.seconds}">0,0 s</span>` : '<span></span>'}${stakePill}</div>
+          ${q.image ? `<img class="qimg ${rev ? 'rev' : ''}" ${rev ? `data-start="${start}" data-sec="${d.reveal.seconds}" style="filter:blur(24px) saturate(.3)"` : ''} src="${esc(q.image)}" alt="Bild zur Frage">` : ''}
+          ${rev && (q.elapsed || 0) < 1500 ? `<p class="small muted center" style="margin:-4px 0 8px">Das Bild wird in ${d.reveal.seconds} Sekunden scharf – je früher du richtig liegst, desto mehr Punkte.</p>` : ''}
           <div class="qtext">${esc(q.q)}</div>
           ${answerHtml}
           <div class="spread" style="margin-top:14px">
@@ -1042,12 +1056,14 @@
       x.base ? `<span class="chip-s">${x.correct}× richtig +${x.base}</span>` : '',
       x.perfect ? `<span class="chip-s">Perfekt +${x.perfect}</span>` : '',
       x.tempo ? `<span class="chip-s">⚡ ${x.tempoCount}× +${x.tempo}</span>` : '',
+      x.reveal ? `<span class="chip-s">🖼️ ${x.revealCount}× +${x.reveal}</span>` : '',
       x.stakeNet ? `<span class="chip-s ${x.stakeNet < 0 ? 'neg' : ''}">Einsätze ${sign(x.stakeNet)}</span>` : '',
       x.duel ? `<span class="chip-s">⚔️ +${x.duel}</span>` : '',
     ].join('');
     const marks = (i) => d.results.map((r) => [
       r.stakes[i] ? `<span class="mk ${r.me ? 'me' : 'fr'}">${r.me ? 'du' : esc(r.name)}: ${ansOk(d.questions[i], r.answers[i]) ? '+' : '−'}${r.stakes[i]} P</span>` : '',
       r.fast.includes(i) ? `<span class="mk ${r.me ? 'me' : 'fr'}">⚡ ${r.me ? 'du' : esc(r.name)}</span>` : '',
+      r.revealPts && r.revealPts[i] ? `<span class="mk ${r.me ? 'me' : 'fr'}">🖼️ +${r.revealPts[i]} ${r.me ? 'du' : esc(r.name)}</span>` : '',
       r.jokers.includes(i) ? `<span class="mk ${r.me ? 'me' : 'fr'}">50:50 ${r.me ? 'du' : esc(r.name)}</span>` : '',
     ].join('')).join('');
 
@@ -1236,6 +1252,7 @@
         ${sofort ? '' : 'Mit ↻ lässt sich ein vergangener Tag dieser Woche wiederholen oder streichen, wenn alle zustimmen.'}
         ${!sofort && g.options.extra ? `Seid ihr beide vor ${String(g.rules.extraBefore).padStart(2, '0')}:00 Uhr fertig, gibt es auf Wunsch eine Extrarunde mit ${g.rules.extraQuestions} Fragen.` : ''}
         ${g.options.stakes ? `Vor jeder Frage kannst du bis zu ${g.rules.maxStake} P setzen ·` : ''} ${g.options.tempo ? `richtig in unter ${g.rules.tempoSeconds} s: +${g.rules.tempoBonus} P ·` : ''}
+        ${g.options.reveal ? `Bilderrätsel werden in ${g.rules.revealSeconds} s scharf – je früher richtig, desto mehr (bis +${g.rules.revealMax} P) ·` : ''}
         ${g.options.duel ? `Duell-Frage: +${g.rules.duelPoints} P für die beste Schätzung ·` : ''} ${sofort ? '' : `Erinnerung um ${g.rules.reminderHour} Uhr.`}
         Genres: ${g.genres.map(esc).join(', ')} (${g.mode === 'daily' ? 'ein Genre pro Runde' : 'gemischt'}, ${g.perDay} Fragen pro Runde).
       </div></details>
@@ -1303,6 +1320,7 @@
             ${seg('ojokers', [0, 1, 2], st.options.jokers, (v) => (v ? v + '×' : 'Aus'))}</div>
           ${sw('stakes', 'Einsätze', `Vor jeder Frage bis zu ${g.rules.maxStake} P setzen – richtig gewinnt, falsch verliert.`)}
           ${sw('tempo', 'Tempo-Bonus', `Richtig in unter ${g.rules.tempoSeconds} Sekunden: +${g.rules.tempoBonus} P.`)}
+          ${sw('reveal', 'Bilderrätsel aufdecken', `Bilder starten verschwommen und werden in ${g.rules.revealSeconds} Sekunden scharf. Pro übriger Sekunde +${Math.round(g.rules.revealMax / g.rules.revealSeconds)} P, danach die normale Punktzahl.`)}
           ${sw('duel', 'Duell-Frage', `Eine Schätzfrage pro Runde, die bessere Schätzung bekommt +${g.rules.duelPoints} P.`)}
           ${g.playMode === 'sofort' ? '' : sw('extra', 'Extrarunde', `Beide vor ${String(g.rules.extraBefore).padStart(2, '0')}:00 Uhr fertig? Dann gibt's auf Wunsch ${g.rules.extraQuestions} Zusatzfragen.`)}
           <p class="small muted" style="margin:12px 0 0">Die Themenwoche schaltest du im Tab <a href="#/g/${g.code}/woche">Woche</a> ein.</p>
@@ -1344,7 +1362,7 @@
   async function startTraining(body) {
     try {
       const r = await api('/train', { method: 'POST', body });
-      localStorage.setItem('ak_train', JSON.stringify({ genres: r.settings.genres, difficulty: r.settings.difficulty, count: r.settings.count }));
+      localStorage.setItem('ak_train', JSON.stringify({ genres: r.settings.genres, difficulty: r.settings.difficulty, count: r.settings.count, images: !!r.settings.images }));
       location.hash = `#/training/${r.id}`;
     } catch (e) { toast(e.message, true); }
   }
@@ -1373,6 +1391,7 @@
         <div class="chips" id="tgenres">${genres.map((x) => `<span class="chip ${sel.has(x.name) ? 'on' : ''}" data-g="${esc(x.name)}">${esc(x.name)}</span>`).join('')}</div>
         <label class="lbl">Schwierigkeit</label>
         ${diffSeg('tdiff', difficulty)}
+        <label class="row" style="margin-top:14px;gap:10px;cursor:pointer"><label class="switch"><input type="checkbox" id="timg" ${prefs.images ? 'checked' : ''}><span></span></label> 🖼️ Nur Bilderrätsel <span class="small muted">(Flaggen, Umrisse, Verkehrszeichen)</span></label>
         <label class="lbl">Anzahl Fragen</label>
         <div class="seg" id="tcount">${[5, 10, 20].map((n) => `<button type="button" data-n="${n}" class="${n === count ? 'on' : ''}">${n}</button>`).join('')}</div>
         <button class="btn block" id="tstart" style="margin-top:16px">Runde starten</button>
@@ -1392,8 +1411,9 @@
     document.querySelectorAll('#tcount button').forEach((b) => (b.onclick = () => {
       count = +b.dataset.n; document.querySelectorAll('#tcount button').forEach((x) => x.classList.toggle('on', x === b));
     }));
-    document.getElementById('tstart').onclick = () => startTraining({ genres: [...sel], difficulty, count, mode: 'neu' });
-    document.getElementById('tmist').onclick = () => startTraining({ genres: [...sel], difficulty, count, mode: 'fehler' });
+    const images = () => document.getElementById('timg').checked;
+    document.getElementById('tstart').onclick = () => startTraining({ genres: [...sel], difficulty, count, mode: 'neu', images: images() });
+    document.getElementById('tmist').onclick = () => startTraining({ genres: [...sel], difficulty, count, mode: 'fehler', images: images() });
   }
 
   async function viewTrainRound(id, showIdx = null) {

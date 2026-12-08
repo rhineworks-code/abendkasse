@@ -402,3 +402,5 @@ details.pastweek summary::-webkit-details-marker { display: none; }
 details.pastweek summary::after { content: '›'; color: var(--muted); transition: transform .2s; }
 details.pastweek[open] summary::after { transform: rotate(90deg); }
 details.pastweek { margin-bottom: 10px; }
+.qimg.rev { transition: filter .12s linear; }
+.qimg.rev { max-height: 34vh; width: auto; max-width: min(260px, 100%); }
